@@ -5,7 +5,8 @@
 <h1 align="center">Keepmark Server</h1>
 
 <p align="center">
-  <b>A drop-in xBrowserSync sync service: same contract, safer writes, easier to run.</b>
+  <b>The sync service behind Keepmark: zero-knowledge storage, atomic writes, revisions.</b><br />
+  Self-host it in one Compose file; existing xBrowserSync apps keep working.
 </p>
 
 <p align="center">
@@ -22,13 +23,17 @@
 
 ---
 
-Keepmark Server stores encrypted bookmark syncs for xBrowserSync and
-Keepmark clients. It speaks the exact xBrowserSync API v1.1.13 contract, so
-**official xBrowserSync apps and Keepmark apps work unchanged**, and adds an
-opt-in v1.2 contract for clients that want more.
+Keepmark Server stores the encrypted bookmark syncs of Keepmark for browsers
+and Keepmark for Android. It never sees plaintext: clients encrypt before
+upload, the server stores ciphertext only. Each of a user's syncs (work,
+home, family…) is an independent encrypted collection, and every write is an
+atomic compare-and-swap, so two devices can never silently overwrite each
+other.
 
-It never sees plaintext: clients encrypt before upload, the server stores
-ciphertext only.
+It also speaks the exact xBrowserSync API v1.1.13 contract, so it can replace
+an existing xBrowserSync service with no user migration, and adds an opt-in
+v1.2 contract (revisions, cheap change checks, deletion) that Keepmark clients
+use automatically.
 
 ## Why run it
 
