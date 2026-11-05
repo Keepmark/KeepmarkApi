@@ -37,6 +37,17 @@ plus the documented opt-in v1.2 extensions — and nothing more.
   and Mongo TTL expiry.
 - No data migration: old documents are read as-is, never backfilled (§6.2).
 
+### Client compatibility boundary
+
+Multiple saved syncs are client-local identities (service URL + sync ID), not a
+server registry or an account. Activating one, changing its displayed name,
+choosing automatic sync or restoring a local safety backup adds no API route.
+Clients preserve outgoing edits and resolve conflicts explicitly using the
+existing GET/PUT base contract. The browser additionally binds destructive UI
+requests to the reviewed sync identity; this does not add an identity field or
+confirmation requirement to HTTP DELETE. Test each sync independently, retain
+atomic CAS assertions, and keep v1.1 shapes frozen.
+
 ---
 
 ## 2. Global conventions (apply to every endpoint)

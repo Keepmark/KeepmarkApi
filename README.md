@@ -59,8 +59,16 @@ Clients opt in with `Accept-Version: ^1.2.0`; everyone else gets v1.1.
 - **Capabilities** advertised in `/info`, so clients pick features safely,
   including how many days an unused sync is kept (`syncExpiryDays`, `0` = forever).
 
-Keepmark for browsers and Keepmark for Android use v1.2 automatically when
-the server offers it.
+Keepmark for browsers and Keepmark for Android use supported v1.2 features
+automatically when advertised. Server deletion is currently exposed by the
+browser manager, on the active sync's row.
+
+Several saved syncs are a client feature: each remains an independent encrypted
+collection, identified by its service URL and sync ID. Switching devices or
+activating a different saved sync needs no server migration. Clients save the
+outgoing sync first, block a switch on conflict or failed save, and keep safety
+backups locally; the service neither merges collections nor stores those backups.
+Browser sync is automatic; Android syncs while visible, with **Sync now** on both.
 
 ## Quick start
 

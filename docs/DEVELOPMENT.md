@@ -96,6 +96,28 @@ legacy clients only enforce the minimum (`1.1.9`), so nothing breaks.
 - The server never sees plaintext and cannot merge: conflict resolution is
   always client-side (pull, merge locally, push with fresh base).
 
+### Client multi-sync and recovery boundaries
+
+Keepmark clients can save several sync identities (`service URL + sync ID`),
+with one active tree per installation. This registry and its labels, wrapped
+keys, active selection and safety backups stay on the client; there is no new
+multi-sync endpoint, server-side registry, cross-sync transaction or merge.
+
+Before adopting another saved sync, clients save the outgoing one and refuse
+activation on conflict or failed save. Android holds its engine gate through
+save, live-tree capture and replacement; failed remote adoption restores dirty
+state with mirror metadata. The browser binds server deletion and duplicate
+cleanup to the identity the user reviewed and rejects stale requests. These are
+client guarantees, not additional HTTP preconditions: v1.2 DELETE remains the
+existing bearer-ID operation. Keep full sync IDs out of logs.
+
+A normal linked-to-linked switch creates no switch backup. Clients snapshot
+explicit destructive replacements and ordinary sync changes affecting more than
+10 items; these local backups do not replace operator Mongo backups. A service
+expiry or DELETE is reported to clients as the existing `401 SyncNotFoundException`.
+The browser's deliberate server delete keeps no recovery copy; Android can keep
+an encrypted local copy when the user unlinks a sync removed by the service.
+
 ## Configuration
 
 `src/KeepmarkApi/appsettings.json` mirrors `api/config/settings.default.json`
