@@ -161,13 +161,17 @@ public static class HandoffRequests
         return new CreateRequest(handoffId, payload, ttl, authHash);
     }
 
-    /// <summary>Redeem body: optional <c>auth</c> (43-char base64url). Absent or
-    /// null = no code; anything else malformed is a 400.</summary>
+    /// <summary>Redeem body: optional <c>auth</c> (43-char base64url). Empty
+    /// body, absent or null = no code; a non-object body or any other malformed
+    /// <c>auth</c> is a 400 (and never counts as an attempt).</summary>
     public static string? ParseRedeem(JsonElement body)
     {
-        if (body.ValueKind != JsonValueKind.Object
-            || !body.TryGetProperty("auth", out var a)
-            || a.ValueKind == JsonValueKind.Null)
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidHandoffRequestException();
+        }
+
+        if (!body.TryGetProperty("auth", out var a) || a.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
@@ -227,8 +231,10 @@ public sealed class HandoffLogic(
 
     public async Task<HandoffCreatedResponse> CreateAsync(string syncId, JsonElement body, DateTime now, CancellationToken ct = default)
     {
-        var idBytes = SyncId.Parse(syncId);
+        // Feature gate first: with Handoff.Enabled = false every route is the
+        // 404 catch-all, whatever the sync ID looks like.
         CheckAvailable();
+        var idBytes = SyncId.Parse(syncId);
         var req = HandoffRequests.ParseCreate(body, Cfg.MaxPayloadBytes);
         var ttl = req.TtlSeconds ?? Cfg.DefaultTtlSeconds;
         if (ttl < HandoffRules.MinTtlSeconds || ttl > Cfg.MaxTtlSeconds)
@@ -315,13 +321,15 @@ public sealed class HandoffLogic(
         throw new HandoffAuthFailedException(left);
     }
 
-    public async Task RevokeAsync(string syncId, string handoffId, CancellationToken ct = default)
+    public async Task RevokeAsync(string syncId, string handoffId, DateTime now, CancellationToken ct = default)
     {
-        var idBytes = SyncId.Parse(syncId);
+        // Feature gate first: with Handoff.Enabled = false every route is the
+        // 404 catch-all, whatever the sync ID looks like.
         CheckAvailable();
+        var idBytes = SyncId.Parse(syncId);
         await RequireSyncAsync(idBytes, syncId, ct).ConfigureAwait(false);
         if (!HandoffRules.IsToken(handoffId)
-            || !await handoffs.DeleteAsync(HandoffRules.KeyOf(handoffId), idBytes, ct).ConfigureAwait(false))
+            || !await handoffs.DeleteAsync(HandoffRules.KeyOf(handoffId), idBytes, now, ct).ConfigureAwait(false))
         {
             throw new HandoffNotFoundException();
         }
@@ -332,8 +340,10 @@ public sealed class HandoffLogic(
 
     public async Task<HandoffRevokedResponse> RevokeAllAsync(string syncId, CancellationToken ct = default)
     {
-        var idBytes = SyncId.Parse(syncId);
+        // Feature gate first: with Handoff.Enabled = false every route is the
+        // 404 catch-all, whatever the sync ID looks like.
         CheckAvailable();
+        var idBytes = SyncId.Parse(syncId);
         await RequireSyncAsync(idBytes, syncId, ct).ConfigureAwait(false);
         var deleted = await handoffs.DeleteBySyncAsync(idBytes, ct).ConfigureAwait(false);
         _log.LogInformation("Handoffs revoked id={Id} count={Count}", LogSanitizer.SyncId(syncId), deleted);

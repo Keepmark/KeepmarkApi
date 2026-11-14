@@ -36,8 +36,9 @@ public interface IHandoffStore
     /// <summary>Deletes the voucher once its attempts reached the cap.</summary>
     Task DeleteExhaustedAsync(string key, int maxAttempts, CancellationToken ct);
 
-    /// <summary>Deletes one voucher of the given sync. False when none.</summary>
-    Task<bool> DeleteAsync(string key, byte[] syncId, CancellationToken ct);
+    /// <summary>Deletes one live (expiresAt &gt; now) voucher of the given sync.
+    /// False when none, so an expired one not yet swept answers 404 like redeem.</summary>
+    Task<bool> DeleteAsync(string key, byte[] syncId, DateTime now, CancellationToken ct);
 
     /// <summary>Deletes every voucher of the given sync; returns how many.</summary>
     Task<long> DeleteBySyncAsync(byte[] syncId, CancellationToken ct);

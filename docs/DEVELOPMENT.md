@@ -10,7 +10,7 @@ The reference Node service lives in `../api` of the development checkout.
 ## Status
 
 - Contract: v1.1.x frozen (Node parity) + v1.2 extended (opt-in, see below).
-- Tests: 225 xUnit (no infra) + `scripts/e2e-v1.sh` (26 checks) +
+- Tests: 228 xUnit (no infra) + `scripts/e2e-v1.sh` (26 checks) +
   `scripts/e2e-v12.sh` (20 checks) + `scripts/e2e-handoff.sh` (27 checks)
   against live Mongo.
 - Verified compat matrix: new⇄old clients/servers, concurrent-push chaos —
@@ -110,33 +110,63 @@ lasting credential in chats or clipboards (the v1 shared link
 `keepmark://sync?v=1&…&k=` carries the derived key itself). The server stores
 only ciphertext it cannot open; the secret travels in the link.
 
-**Client protocol** (all HKDF are HKDF-SHA256, empty salt, 32-byte output;
-base64url = unpadded, URL-safe alphabet):
+**Client protocol** (all HKDF are HKDF-SHA256, empty salt, 32-byte output,
+`info` as UTF-8; base64url = unpadded, URL-safe alphabet; base64 = standard
+alphabet with padding):
 
-1. Pick random 32 bytes `V`. Optional 6-digit code `c` (shown apart from the
-   link, e.g. said aloud). `ikm = V` without a code, `V ‖ UTF-8(c)` with one.
+1. Pick random 32 bytes `V` (CSPRNG). Optional 6-digit code `c` (ASCII digits,
+   shown apart from the link, e.g. said aloud). `ikm = V` without a code,
+   `V ‖ UTF-8(c)` with one.
 2. `handoffId = base64url(HKDF(V, info "keepmark-handoff-id"))` — never
    depends on the code, so every wrong code hits the same voucher's counter.
 3. `encKey = HKDF(ikm, "keepmark-handoff-enc")`;
    with a code, `auth = base64url(HKDF(ikm, "keepmark-handoff-auth"))` and
-   `authHash = hex(SHA-256(raw auth bytes))`.
+   `authHash = hex(SHA-256(raw auth bytes))`, lowercase.
 4. `payload = base64url(nonce12 ‖ AES-256-GCM(encKey, plaintext, aad) ‖ tag16)`,
-   plaintext `{"v":1,"s":serviceUrl,"id":syncId,"k":derivedKeyBase64,"l":label?}`,
-   `aad = UTF-8("keepmark-handoff-v1|" + handoffId + "|" + s)` with `s` exactly
-   as written in the link.
+   fresh random 12-byte nonce, 16-byte tag. `plaintext` = UTF-8 JSON
+   `{"v":1,"s":serviceUrl,"id":syncId,"k":derivedKey,"l":label?}`: `s` the
+   service URL (the same string the link carries, before percent-encoding),
+   `id` the sync ID, `k` the 32-byte derived key in base64 (as in the format-2
+   QR), `l` an optional display label. `aad = UTF-8("keepmark-handoff-v1|" +
+   handoffId + "|" + s)`, so a payload replayed under another service or ID
+   does not decrypt.
 5. `POST /bookmarks/:id/handoffs {handoffId, payload, ttlSeconds?, authHash?}`,
-   then share `keepmark://sync?v=2&s=<service, EscapeDataString>&t=<base64url V>`
+   then share `keepmark://sync?v=2&s=<EscapeDataString(s)>&t=<base64url V>`
    plus `&c=1` when a code is needed.
-6. The receiver recomputes `handoffId` (and `auth` from the typed code),
-   `POST /handoffs/:handoffId/redeem {auth?}`, decrypts, checks that the
-   payload's `s` equals the link's, then connects with the key as with a v1 link.
+6. The receiver parses the link (decoding `s`), recomputes `handoffId`; with
+   `c=1` it asks the code **before** calling the server and sends `auth`,
+   without `c=1` it sends no `auth` (an `auth` on a voucher without code is a
+   `404` and leaves the voucher alive). Then
+   `POST /handoffs/:handoffId/redeem {auth?}` (body may be empty), decrypts
+   with the same `aad`, checks that the payload's `s` equals the link's, then
+   connects with `id` + `k` as with a v1 link.
+
+Client handling of the answers:
+
+- Redeem `200` consumes the voucher: there is no second chance if the
+  response is lost (timeout, crash before saving `k`); the sender makes a new
+  voucher. Clients must not retry a redeem blindly after a transport error.
+- Redeem `403` (`X-Handoff-Attempts-Left`, readable cross-origin): ask the
+  code again; `0` means the voucher was deleted. A concurrent miss on the last
+  attempt may see `404` instead.
+- Redeem `404 HandoffNotFoundException`: used, expired, revoked, locked or
+  never there — show one "link no longer valid" message. `404
+  NotImplementedException` means the service has no handoffs (legacy contract
+  or `Handoff.Enabled = false`).
+- Create `409` on a retry after a lost response means the first attempt
+  probably landed; to be sure, revoke it and create a fresh one (new `V`).
 
 Reference vector (`HandoffTests.ClientVector_…`, `scripts/e2e-handoff.sh`):
 `V` = bytes `00..1f` (`t=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8`), code
 `123456` → `handoffId tGggaQeJDZf0F3QGzcz8iro8a28lqeDJlyvuhXEP6ys`,
 `encKey 1030d5c1…64f505fe` (no code: `4b96080c…f0c9c692`),
 `auth 5MgSvJvzkiItQgb54bdjmJXprBtSWLThiXDGISEiBRc`,
-`authHash f00e72cc…198eacdc` (full values in the test).
+`authHash f00e72cc…198eacdc`. Payload vector: `s = https://sync.example.com/api`,
+nonce bytes `a0..ab`, plaintext with `id 0123456789abcdef0123456789abcdef`,
+`k` = base64 of bytes `00..1f`, `l "Laptop"` → a 174-byte payload starting
+`oKGio6SlpqeoqaqrpzCW`, link
+`keepmark://sync?v=2&s=https%3A%2F%2Fsync.example.com%2Fapi&t=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&c=1`
+(full values in the test).
 
 **Server rules** (`HandoffLogic`, extended contract only):
 
@@ -145,25 +175,29 @@ Reference vector (`HandoffTests.ClientVector_…`, `scripts/e2e-handoff.sh`):
   60–`MaxTtlSeconds` (3600) else `400 InvalidHandoffRequestException`; payload
   29–`MaxPayloadBytes` (4096) decoded bytes; at most `MaxActivePerSync` (5) live
   vouchers per sync → `406 HandoffLimitExceededException` (soft cap: concurrent
-  creates may overshoot by those in flight); same ID twice → `409 HandoffExistsException`.
+  creates may overshoot by those in flight); same ID twice → `409 HandoffExistsException`
+  (also while an expired one waits for the TTL sweep).
 - Stored as `_id = hex(SHA-256(handoffId bytes))`, so a database dump holds no
-  redeemable ID; logs show only that key truncated (path segments of 43
-  base64url characters are redacted too).
+  redeemable ID; logs show only that key truncated (path segments starting
+  with 43 base64url characters are redacted too, padded or encoded forms included).
 - Redeem is a single atomic `findOneAndDelete` on a live voucher (not expired,
   attempts below `MaxAttempts`, matching `authHash`). A voucher whose sync was
   deleted meanwhile is dropped and answers `404`.
 - Code-protected: a wrong **or missing** `auth` is one atomic `$inc` of
   `attempts` → `403 HandoffAuthFailedException` with
   `X-Handoff-Attempts-Left`; at `0` the voucher is deleted. An `auth` sent to a
-  voucher without code is a plain `404` (voucher kept).
+  voucher without code is a plain `404` (voucher kept). A malformed `auth` or
+  a non-object body is `400` and counts no attempt.
 - Unknown, malformed, expired, redeemed, revoked and locked vouchers all
   answer `404 HandoffNotFoundException`.
 - Revoke: `DELETE /bookmarks/:id/handoffs/:handoffId` (`404` when it is not
-  that sync's) or all with `DELETE /bookmarks/:id/handoffs`; `DELETE /bookmarks/:id`
-  drops the sync's vouchers too. Expired vouchers are swept by the
-  `handoffs.expiresAt` TTL index; reads never rely on the sweep.
-- `Handoff.Enabled = false`: routes answer the `404` catch-all and
-  `capabilities.handoff` is absent. Clients must check it before offering a v2 link.
+  that sync's or no longer live) or all with `DELETE /bookmarks/:id/handoffs`
+  (`deleted` counts every stored voucher, expired ones not yet swept included);
+  `DELETE /bookmarks/:id` drops the sync's vouchers too. Expired vouchers are
+  swept by the `handoffs.expiresAt` TTL index; reads never rely on the sweep.
+- `Handoff.Enabled = false`: routes answer the `404` catch-all (checked before
+  the sync ID) and `capabilities.handoff` is absent. Clients must check it
+  before offering a v2 link.
 
 ### Client multi-sync and recovery boundaries
 
@@ -362,7 +396,7 @@ seconds. Tune `throttle.*`; `0` disables (restart to apply).
 ## Testing
 
 ```sh
-dotnet test                                # 225 xUnit, no infra
+dotnet test                                # 228 xUnit, no infra
 BASE=http://localhost:8090 ./scripts/e2e-v1.sh    # 26 contract checks, live
 BASE=http://localhost:8090 ./scripts/e2e-v12.sh   # 20 v1.2 checks, live
 BASE=http://localhost:8090 ./scripts/e2e-handoff.sh  # 27 handoff checks, live

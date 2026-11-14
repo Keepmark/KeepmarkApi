@@ -28,7 +28,7 @@ exactly as before — no migration on their side, ever.
 IDs), plus: security headers + `no-store` by default, per-IP throttling with
 `Retry-After`, origin allow-list, proxied deployments via `X-Forwarded-For`
 only when you say so. Open source (AGPL-3.0) and small enough to audit in an afternoon (~2k LOC of
-logic, 225 unit tests, live contract scripts).
+logic, 228 unit tests, live contract scripts).
 
 ## Migration in 10 minutes (zero user impact)
 

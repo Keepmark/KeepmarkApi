@@ -176,8 +176,8 @@ public sealed class FakeHandoffStore : IHandoffStore
         return Task.CompletedTask;
     }
 
-    public Task<bool> DeleteAsync(string key, byte[] syncId, CancellationToken ct)
-        => Task.FromResult(Docs.TryGetValue(key, out var h) && h.SyncId.SequenceEqual(syncId) && Docs.Remove(key));
+    public Task<bool> DeleteAsync(string key, byte[] syncId, DateTime now, CancellationToken ct)
+        => Task.FromResult(Docs.TryGetValue(key, out var h) && h.SyncId.SequenceEqual(syncId) && h.ExpiresAt > now && Docs.Remove(key));
 
     public Task<long> DeleteBySyncAsync(byte[] syncId, CancellationToken ct)
     {

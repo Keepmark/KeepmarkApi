@@ -13,8 +13,10 @@ public static partial class LogSanitizer
     [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
     private static partial Regex DashedSyncIdRegex();
 
-    /// <summary>A whole path segment of 43 base64url chars: a handoff ID.</summary>
-    [GeneratedRegex("(?<=/)[A-Za-z0-9_-]{43}(?=/|$)")]
+    /// <summary>43 base64url chars at the start of a path segment, not followed
+    /// by another base64url char: a handoff ID, also when a client appends
+    /// padding or an encoded character (<c>…=</c>, <c>…%3D</c>).</summary>
+    [GeneratedRegex("(?<=/)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")]
     private static partial Regex HandoffIdRegex();
 
     public static string SyncId(string? syncId)

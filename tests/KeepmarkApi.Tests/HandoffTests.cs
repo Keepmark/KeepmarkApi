@@ -24,6 +24,17 @@ public sealed class HandoffTests
     private const string VectorAuth = "5MgSvJvzkiItQgb54bdjmJXprBtSWLThiXDGISEiBRc";
     private const string VectorAuthHash = "f00e72ccdcc85e56bacee9e012694482fd1b5abaf8d5b0f6d93e34b6198eacdc";
 
+    // Full payload vector (code "123456"): fixed nonce a0..ab, service URL as
+    // decoded from the link's s parameter, derived key = bytes 00..1f.
+    private const string VectorService = "https://sync.example.com/api";
+    private const string VectorPlaintext =
+        "{\"v\":1,\"s\":\"https://sync.example.com/api\",\"id\":\"0123456789abcdef0123456789abcdef\","
+        + "\"k\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\",\"l\":\"Laptop\"}";
+    private const string VectorPayload =
+        "oKGio6SlpqeoqaqrpzCWtg5_WbR5gSWr_KBfQOO5mQ6CE_s-xiw9HZFjd7L4k_payhKpkeDsu8Tx7EU-CtiiLM-Pzlc0uB4jNhlXHXoxrHof0iF4e-aDwKJ5OIl1N4OgA7cLZvgRboF3IYHKdvMhUKdXf06pB9w1HlOC5_7ju0ORthRTbWS2MYYpNBJ4U9wo7Kz639Ku2eBWKk7n4-vI_ptRCBZDOsGtfENv8KgI";
+    private const string VectorLink =
+        "keepmark://sync?v=2&s=https%3A%2F%2Fsync.example.com%2Fapi&t=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&c=1";
+
     private static string B64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static string NewToken() => B64Url(RandomNumberGenerator.GetBytes(32));
@@ -70,6 +81,26 @@ public sealed class HandoffTests
         Assert.Equal(VectorAuthHash, HandoffRules.AuthHashOf(VectorAuth));
     }
 
+    [Fact]
+    public void ClientVector_PayloadIsAesGcmWithBoundAad()
+    {
+        var enc = Convert.FromHexString(VectorEncKey);
+        var nonce = Enumerable.Range(0xa0, 12).Select(i => (byte)i).ToArray();
+        var aad = Encoding.UTF8.GetBytes("keepmark-handoff-v1|" + VectorId + "|" + VectorService);
+        var pt = Encoding.UTF8.GetBytes(VectorPlaintext);
+        var ct = new byte[pt.Length];
+        var tag = new byte[16];
+        using (var gcm = new AesGcm(enc, 16))
+        {
+            gcm.Encrypt(nonce, pt, ct, tag, aad);
+        }
+
+        Assert.Equal(VectorPayload, B64Url([.. nonce, .. ct, .. tag]));
+        Assert.True(HandoffRules.IsPayload(VectorPayload, 4096));
+        Assert.Equal(VectorLink,
+            "keepmark://sync?v=2&s=" + Uri.EscapeDataString(VectorService) + "&t=" + LinkSecret + "&c=1");
+    }
+
     // ---- rules ----
 
     [Theory]
@@ -114,6 +145,9 @@ public sealed class HandoffTests
         Assert.Equal("/handoffs/tGgg…ys/redeem", path);
         var sync = "0123456789abcdef0123456789abcdef";
         Assert.Equal("/bookmarks/0123…ef/handoffs/tGgg…ys", LogSanitizer.Path($"/bookmarks/{sync}/handoffs/{VectorId}"));
+        // A padded or encoded ID is refused by the route but must not leak either.
+        Assert.Equal("/handoffs/tGgg…ys=/redeem", LogSanitizer.Path($"/handoffs/{VectorId}=/redeem"));
+        Assert.Equal("/handoffs/tGgg…ys%3D/redeem", LogSanitizer.Path($"/handoffs/{VectorId}%3D/redeem"));
     }
 
     // ---- create ----
@@ -202,6 +236,11 @@ public sealed class HandoffTests
         await Assert.ThrowsAsync<RouteNotImplementedException>(() => Create(off, NewToken()));
         await Assert.ThrowsAsync<RouteNotImplementedException>(() => off.Logic.RedeemAsync(NewToken(), Json(new { }), Now));
         Assert.Null(HandoffLogic.Capability(off.Settings));
+        // The gate comes before the sync ID check: no 401 leaks the route.
+        await Assert.ThrowsAsync<RouteNotImplementedException>(() =>
+            off.Logic.CreateAsync("nope", Json(new { handoffId = NewToken(), payload = Payload() }), Now));
+        await Assert.ThrowsAsync<RouteNotImplementedException>(() => off.Logic.RevokeAsync("nope", NewToken(), Now));
+        await Assert.ThrowsAsync<RouteNotImplementedException>(() => off.Logic.RevokeAllAsync("nope"));
         var down = Make(s => s.Status.Online = false);
         await Assert.ThrowsAsync<ServiceNotAvailableException>(() => Create(down, NewToken()));
     }
@@ -282,6 +321,16 @@ public sealed class HandoffTests
     }
 
     [Fact]
+    public async Task Redeem_NonObjectBody_400_NoAttempt()
+    {
+        var r = Make();
+        await Create(r, VectorId, VectorAuthHash);
+        await Assert.ThrowsAsync<InvalidHandoffRequestException>(() => r.Logic.RedeemAsync(VectorId, Json(new[] { 1 }), Now));
+        await Assert.ThrowsAsync<InvalidHandoffRequestException>(() => r.Logic.RedeemAsync(VectorId, Json("x"), Now));
+        Assert.Equal(0, r.Handoffs.Docs[VectorKey].Attempts);
+    }
+
+    [Fact]
     public async Task Redeem_SyncDeletedMeanwhile_404()
     {
         var r = Make();
@@ -300,10 +349,18 @@ public sealed class HandoffTests
         await Create(r, VectorId);
         await Create(r, NewToken());
         await Create(r, NewToken());
-        await r.Logic.RevokeAsync(r.SyncId, VectorId);
-        await Assert.ThrowsAsync<HandoffNotFoundException>(() => r.Logic.RevokeAsync(r.SyncId, VectorId));
+        await r.Logic.RevokeAsync(r.SyncId, VectorId, Now);
+        await Assert.ThrowsAsync<HandoffNotFoundException>(() => r.Logic.RevokeAsync(r.SyncId, VectorId, Now));
         Assert.Equal(2, (await r.Logic.RevokeAllAsync(r.SyncId)).Deleted);
         Assert.Equal(0, (await r.Logic.RevokeAllAsync(r.SyncId)).Deleted);
+    }
+
+    [Fact]
+    public async Task Revoke_ExpiredNotYetSwept_404()
+    {
+        var r = Make();
+        await Create(r, VectorId, ttl: 60);
+        await Assert.ThrowsAsync<HandoffNotFoundException>(() => r.Logic.RevokeAsync(r.SyncId, VectorId, Now.AddSeconds(60)));
     }
 
     [Fact]
@@ -313,7 +370,7 @@ public sealed class HandoffTests
         await Create(r, VectorId);
         var other = SyncId.New();
         r.Bookmarks.SeedLegacy(new StoredBookmark(other, "b", Now, Now, "1.8.0"));
-        await Assert.ThrowsAsync<HandoffNotFoundException>(() => r.Logic.RevokeAsync(SyncId.ToString(other), VectorId));
+        await Assert.ThrowsAsync<HandoffNotFoundException>(() => r.Logic.RevokeAsync(SyncId.ToString(other), VectorId, Now));
         Assert.Single(r.Handoffs.Docs);
         await Assert.ThrowsAsync<SyncNotFoundException>(() => r.Logic.RevokeAllAsync(SyncId.ToString(SyncId.New())));
     }

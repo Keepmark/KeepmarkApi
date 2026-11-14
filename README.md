@@ -51,7 +51,7 @@ use automatically.
   truncated in every log line, and optional deletion of syncs left unused
   for N days (`SyncExpiryDays`).
 - **Small and auditable.** One runtime dependency (`MongoDB.Driver`), about
-  2k lines of logic, 225 unit tests plus live contract scripts.
+  2k lines of logic, 228 unit tests plus live contract scripts.
 
 ## What v1.2 adds
 

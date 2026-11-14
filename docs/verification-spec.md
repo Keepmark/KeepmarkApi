@@ -297,8 +297,8 @@ except `304` (§6.4) and `204` (favicon missing).
 - **REQ-X6 — Handoff routes.** `POST /bookmarks/:id/handoffs`,
   `DELETE /bookmarks/:id/handoffs[/:handoffId]`, `POST /handoffs/:handoffId/redeem`
   exist only on the extended contract (legacy → `404 NotImplementedException`)
-  and only while `Handoff.Enabled` (else the same 404, and no
-  `capabilities.handoff`). Client protocol and limits: DEVELOPMENT.md
+  and only while `Handoff.Enabled` (else the same 404, checked before the sync
+  ID, and no `capabilities.handoff`). Client protocol and limits: DEVELOPMENT.md
   "Handoff vouchers".
 - **REQ-X7 — Handoff create.** `handoffId` = canonical unpadded base64url of 32
   bytes (43 chars); `payload` canonical unpadded base64url, 29–`MaxPayloadBytes`
@@ -315,9 +315,10 @@ except `304` (§6.4) and `204` (favicon missing).
   `X-Handoff-Attempts-Left`; at 0 the voucher is deleted. Every other miss
   (unknown, malformed ID, expired, redeemed, revoked, locked, `auth` on a
   voucher without code, sync deleted meanwhile) → 404
-  `HandoffNotFoundException`. Malformed `auth` → 400, no attempt counted.
+  `HandoffNotFoundException`. Malformed `auth` or a non-object body → 400, no
+  attempt counted.
 - **REQ-X9 — Handoff revoke/cascade.** Revoke one → `{}` or 404 when not that
-  sync's; revoke all → `{deleted}`; both need an existing sync (401). Sync
+  sync's or not live (`expiresAt > now` in the same atomic delete); revoke all → `{deleted}`; both need an existing sync (401). Sync
   `DELETE` also deletes its vouchers (logged, never fails the delete).
 
 ---
@@ -499,7 +500,7 @@ tracked `{}` placeholder `appsettings.Local.json`.
 
 ## 11. Test evidence (what exists, what must stay green)
 
-- **REQ-T1 — Unit.** `dotnet test` — 225 xUnit, no infrastructure. Covers: version
+- **REQ-T1 — Unit.** `dotnet test` — 228 xUnit, no infrastructure. Covers: version
   dispatch matrix (incl. `1.1.2 → v2`, `v1.2.0 → v2`), request coercion
   (`42 → "42"`, objects → absent), error map, timestamp truncation/parsing
   (`.87 == .870`), SyncId round-trip/rejection, CAS win/lose/missing via fakes
@@ -608,7 +609,7 @@ For each item: state PASS/FAIL with file:line + reproduction (command or test na
 
 ```sh
 cd KeepmarkApi
-dotnet test                                   # unit, no infra (expect 225 pass)
+dotnet test                                   # unit, no infra (expect 228 pass)
 cp .env.example .env                          # set real passwords, chmod 600 .env
 docker compose up --build -d                  # API :8080 in-container
 BASE=http://localhost:<API_PORT> ./scripts/e2e-v1.sh    # expect 26/26

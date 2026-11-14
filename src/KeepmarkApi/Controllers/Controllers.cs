@@ -186,7 +186,7 @@ public sealed class HandoffsController(HandoffLogic logic) : ControllerBase
     public async Task<IActionResult> Revoke(string id, string handoffId, CancellationToken ct)
     {
         EnsureExtended();
-        await logic.RevokeAsync(id, handoffId, ct).ConfigureAwait(false);
+        await logic.RevokeAsync(id, handoffId, DateTime.UtcNow, ct).ConfigureAwait(false);
         return Ok(new { });
     }
 

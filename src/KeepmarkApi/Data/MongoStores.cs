@@ -358,10 +358,11 @@ public sealed class MongoHandoffStore(MongoContext mongo, ILogger<MongoHandoffSt
             return null;
         });
 
-    public Task<bool> DeleteAsync(string key, byte[] syncId, CancellationToken ct)
+    public Task<bool> DeleteAsync(string key, byte[] syncId, DateTime now, CancellationToken ct)
         => Timed("delete", key, async () =>
         {
-            var res = await mongo.Handoffs.DeleteOneAsync(F.And(F.Eq(x => x.Id, key), F.Eq(x => x.SyncId, Bin(syncId))), ct)
+            var res = await mongo.Handoffs.DeleteOneAsync(
+                    F.And(F.Eq(x => x.Id, key), F.Eq(x => x.SyncId, Bin(syncId)), F.Gt(x => x.ExpiresAt, now)), ct)
                 .ConfigureAwait(false);
             return res.DeletedCount > 0;
         });
