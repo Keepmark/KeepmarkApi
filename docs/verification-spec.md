@@ -518,7 +518,7 @@ tracked `{}` placeholder `appsettings.Local.json`.
 - **REQ-T3 — Live v1.2.** `BASE=… ./scripts/e2e-v12.sh` — 20 checks (meta on all
   responses, `baseRevision` win/conflict, `HEAD` headers, conditional `304`,
   `DELETE`, legacy `404` on HEAD/DELETE, legacy shape regression).
-- **REQ-T3b — Live handoffs.** `BASE=… ./scripts/e2e-handoff.sh` — 27 checks
+- **REQ-T3b — Live handoffs.** `BASE=… ./scripts/e2e-handoff.sh` — 26 checks
   (capability, create/validation/cap/duplicate, single-use redeem, wrong-code
   countdown + lock, revoke one/all, cascade on sync delete, legacy 404).
 - **REQ-T4 — Concurrency proof.** Same-base race harness → `[200,409]` on this

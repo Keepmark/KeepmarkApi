@@ -11,7 +11,7 @@ The reference Node service lives in `../api` of the development checkout.
 
 - Contract: v1.1.x frozen (Node parity) + v1.2 extended (opt-in, see below).
 - Tests: 228 xUnit (no infra) + `scripts/e2e-v1.sh` (26 checks) +
-  `scripts/e2e-v12.sh` (20 checks) + `scripts/e2e-handoff.sh` (27 checks)
+  `scripts/e2e-v12.sh` (20 checks) + `scripts/e2e-handoff.sh` (26 checks)
   against live Mongo.
 - Verified compat matrix: new⇄old clients/servers, concurrent-push chaos —
   see [Testing](#testing).
@@ -399,7 +399,7 @@ seconds. Tune `throttle.*`; `0` disables (restart to apply).
 dotnet test                                # 228 xUnit, no infra
 BASE=http://localhost:8090 ./scripts/e2e-v1.sh    # 26 contract checks, live
 BASE=http://localhost:8090 ./scripts/e2e-v12.sh   # 20 v1.2 checks, live
-BASE=http://localhost:8090 ./scripts/e2e-handoff.sh  # 27 handoff checks, live
+BASE=http://localhost:8090 ./scripts/e2e-handoff.sh  # 26 handoff checks, live
 ```
 
 `Core` is runtime-free, so the whole rule matrix (quotas, limits, CAS win/lose,
