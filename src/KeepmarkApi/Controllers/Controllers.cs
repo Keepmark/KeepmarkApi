@@ -151,6 +151,70 @@ public sealed class BookmarksController(BookmarksLogic logic) : ControllerBase
     }
 }
 
+/// <summary>v1.2 handoff vouchers (Keepmark-only; legacy clients get the 404
+/// catch-all, like other v1.2 routes). Offer/revoke are scoped to the sync,
+/// whose ID is the bearer; redeem needs only the handoff ID from the link.</summary>
+[ApiController]
+public sealed class HandoffsController(HandoffLogic logic) : ControllerBase
+{
+    private bool Extended => ApiVersioning.IsExtendedContract(VersionHeader.Resolve(Request));
+
+    private async Task<JsonElement> ReadBodyAsync(CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        await Request.Body.CopyToAsync(ms, ct).ConfigureAwait(false);
+        return BookmarkRequests.ParseBody(Request.ContentType, ms.GetBuffer().AsSpan(0, (int)ms.Length));
+    }
+
+    private void EnsureExtended()
+    {
+        if (!Extended)
+        {
+            throw new RouteNotImplementedException();
+        }
+    }
+
+    [HttpPost("bookmarks/{id}/handoffs")]
+    public async Task<IActionResult> Create(string id, CancellationToken ct)
+    {
+        EnsureExtended();
+        var body = await ReadBodyAsync(ct).ConfigureAwait(false);
+        return Ok(await logic.CreateAsync(id, body, DateTime.UtcNow, ct).ConfigureAwait(false));
+    }
+
+    [HttpDelete("bookmarks/{id}/handoffs/{handoffId}")]
+    public async Task<IActionResult> Revoke(string id, string handoffId, CancellationToken ct)
+    {
+        EnsureExtended();
+        await logic.RevokeAsync(id, handoffId, ct).ConfigureAwait(false);
+        return Ok(new { });
+    }
+
+    [HttpDelete("bookmarks/{id}/handoffs")]
+    public async Task<IActionResult> RevokeAll(string id, CancellationToken ct)
+    {
+        EnsureExtended();
+        return Ok(await logic.RevokeAllAsync(id, ct).ConfigureAwait(false));
+    }
+
+    [HttpPost("handoffs/{handoffId}/redeem")]
+    public async Task<IActionResult> Redeem(string handoffId, CancellationToken ct)
+    {
+        EnsureExtended();
+        var body = await ReadBodyAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return Ok(await logic.RedeemAsync(handoffId, body, DateTime.UtcNow, ct).ConfigureAwait(false));
+        }
+        catch (HandoffAuthFailedException ex)
+        {
+            // Body stays {code,message}; the count travels as a header.
+            Response.Headers["X-Handoff-Attempts-Left"] = ex.AttemptsLeft.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            throw;
+        }
+    }
+}
+
 /// <summary>Mirrors api/src/routers/info.router.ts: GET /info.
 /// v1.2 adds the capabilities advertisement; legacy shape is untouched.</summary>
 [ApiController]
@@ -235,7 +299,8 @@ public sealed class RootController(IWebHostEnvironment env) : ControllerBase
           <p>v1.2 (send <code>Accept-Version: 1.2.0</code>): <code>meta{revision,hash,size,createdAt}</code> on
              responses, <code>PUT</code> with <code>baseRevision</code>,
              <code>HEAD bookmarks/:id</code> + <code>If-None-Match</code> → <code>304</code>,
-             <code>DELETE bookmarks/:id</code></p>
+             <code>DELETE bookmarks/:id</code>, one-time handoffs:
+             <code>POST|DELETE bookmarks/:id/handoffs</code>, <code>POST handoffs/:handoffId/redeem</code></p>
           <footer>
             Keepmark Server — independent alternative compatible with the
             <a href="https://github.com/xbrowsersync/api">xBrowserSync API</a> v{version}.

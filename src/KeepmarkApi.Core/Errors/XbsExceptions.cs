@@ -50,3 +50,28 @@ public sealed class UnspecifiedException(string? message = null)
 
 public sealed class ServiceNotAvailableException(string? message = null)
     : XbsException(message ?? "The service is currently offline", 503);
+
+// ---- v1.2 handoff vouchers ----
+
+public sealed class InvalidHandoffRequestException(string? message = null)
+    : XbsException(message ?? "The handoff request is not valid", 400);
+
+/// <summary>Unknown, expired, already redeemed, revoked or locked after too
+/// many wrong codes: the same answer for all, so a caller learns nothing more.</summary>
+public sealed class HandoffNotFoundException(string? message = null)
+    : XbsException(message ?? "The handoff does not exist or is no longer valid", 404);
+
+/// <summary>Wrong code for a code-protected voucher that is still valid.
+/// The HTTP layer sends <see cref="AttemptsLeft"/> as X-Handoff-Attempts-Left;
+/// 0 means the voucher has just been deleted.</summary>
+public sealed class HandoffAuthFailedException(int attemptsLeft, string? message = null)
+    : XbsException(message ?? "The handoff code is not correct", 403)
+{
+    public int AttemptsLeft { get; } = attemptsLeft;
+}
+
+public sealed class HandoffLimitExceededException(string? message = null)
+    : XbsException(message ?? "Too many active handoffs for this sync", 406);
+
+public sealed class HandoffExistsException(string? message = null)
+    : XbsException(message ?? "A handoff with this ID already exists", 409);

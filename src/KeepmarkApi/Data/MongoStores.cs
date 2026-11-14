@@ -274,3 +274,102 @@ public sealed class MongoSyncLogStore(MongoContext mongo, ILogger<MongoSyncLogSt
         }
     }
 }
+
+/// <summary>Mongo handoff store. Every change is one atomic operation filtered
+/// on the live state (expiresAt &gt; now, attempts &lt; cap).</summary>
+public sealed class MongoHandoffStore(MongoContext mongo, ILogger<MongoHandoffStore>? logger = null) : IHandoffStore
+{
+    private readonly ILogger<MongoHandoffStore> _log = logger ?? NullLogger<MongoHandoffStore>.Instance;
+    private static FilterDefinitionBuilder<HandoffDocument> F => Builders<HandoffDocument>.Filter;
+
+    private static BsonBinaryData Bin(byte[] syncId) => new(syncId, BsonBinarySubType.UuidStandard);
+
+    private static FilterDefinition<HandoffDocument> Live(string key, int maxAttempts, DateTime now)
+        => F.And(F.Eq(x => x.Id, key), F.Gt(x => x.ExpiresAt, now), F.Lt(x => x.Attempts, maxAttempts));
+
+    private async Task<T> Timed<T>(string op, string? key, Func<Task<T>> run)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        finally
+        {
+            sw.Stop();
+            _log.LogDebug("mongo handoffs.{Op} handoff={Key} {Ms}ms", op, LogSanitizer.SyncId(key), sw.ElapsedMilliseconds);
+        }
+    }
+
+    public Task<bool> InsertAsync(StoredHandoff h, CancellationToken ct)
+        => Timed("insert", h.Key, async () =>
+        {
+            try
+            {
+                await mongo.Handoffs.InsertOneAsync(new HandoffDocument
+                {
+                    Id = h.Key,
+                    SyncId = Bin(h.SyncId),
+                    Payload = h.Payload,
+                    AuthHash = h.AuthHash,
+                    Attempts = h.Attempts,
+                    CreatedAt = h.CreatedAt,
+                    ExpiresAt = h.ExpiresAt,
+                }, cancellationToken: ct).ConfigureAwait(false);
+                return true;
+            }
+            catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+            {
+                return false;
+            }
+        });
+
+    public Task<long> CountActiveAsync(byte[] syncId, DateTime now, CancellationToken ct)
+        => Timed("countActive", null, () => mongo.Handoffs.CountDocumentsAsync(
+            F.And(F.Eq(x => x.SyncId, Bin(syncId)), F.Gt(x => x.ExpiresAt, now)), cancellationToken: ct));
+
+    public Task<StoredHandoff?> TakeAsync(string key, string? authHash, int maxAttempts, DateTime now, CancellationToken ct)
+        => Timed("take", key, async () =>
+        {
+            var auth = authHash is null ? F.Exists(x => x.AuthHash, false) : F.Eq(x => x.AuthHash, authHash);
+            var d = await mongo.Handoffs.FindOneAndDeleteAsync(F.And(Live(key, maxAttempts, now), auth), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return d is null
+                ? null
+                : new StoredHandoff(d.Id, d.SyncId.Bytes, d.Payload, d.AuthHash, d.Attempts, d.CreatedAt, d.ExpiresAt);
+        });
+
+    public Task<int?> RecordFailureAsync(string key, int maxAttempts, DateTime now, CancellationToken ct)
+        => Timed("recordFailure", key, async () =>
+        {
+            var d = await mongo.Handoffs.FindOneAndUpdateAsync(
+                F.And(Live(key, maxAttempts, now), F.Exists(x => x.AuthHash)),
+                Builders<HandoffDocument>.Update.Inc(x => x.Attempts, 1),
+                new FindOneAndUpdateOptions<HandoffDocument> { ReturnDocument = ReturnDocument.After },
+                ct).ConfigureAwait(false);
+            return d?.Attempts;
+        });
+
+    public Task DeleteExhaustedAsync(string key, int maxAttempts, CancellationToken ct)
+        => Timed<object?>("deleteExhausted", key, async () =>
+        {
+            await mongo.Handoffs.DeleteOneAsync(F.And(F.Eq(x => x.Id, key), F.Gte(x => x.Attempts, maxAttempts)), ct)
+                .ConfigureAwait(false);
+            return null;
+        });
+
+    public Task<bool> DeleteAsync(string key, byte[] syncId, CancellationToken ct)
+        => Timed("delete", key, async () =>
+        {
+            var res = await mongo.Handoffs.DeleteOneAsync(F.And(F.Eq(x => x.Id, key), F.Eq(x => x.SyncId, Bin(syncId))), ct)
+                .ConfigureAwait(false);
+            return res.DeletedCount > 0;
+        });
+
+    public Task<long> DeleteBySyncAsync(byte[] syncId, CancellationToken ct)
+        => Timed("deleteBySync", null, async () =>
+        {
+            var res = await mongo.Handoffs.DeleteManyAsync(F.Eq(x => x.SyncId, Bin(syncId)), ct).ConfigureAwait(false);
+            return res.DeletedCount;
+        });
+}

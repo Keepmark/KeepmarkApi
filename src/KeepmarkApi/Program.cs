@@ -69,6 +69,12 @@ if (!SyncExpiryRules.IsValidDays(settings.SyncExpiryDays))
     return 1;
 }
 
+if (HandoffRules.Validate(settings.Handoff) is { } handoffError)
+{
+    Console.Error.WriteLine($"{handoffError}, exiting");
+    return 1;
+}
+
 // Body cap mirrors express.json({limit: maxSyncSize}).
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
@@ -91,7 +97,9 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton<MongoContext>();
 builder.Services.AddScoped<KeepmarkApi.Stores.IBookmarkStore, MongoBookmarkStore>();
 builder.Services.AddScoped<KeepmarkApi.Stores.ISyncLogStore, MongoSyncLogStore>();
+builder.Services.AddScoped<KeepmarkApi.Stores.IHandoffStore, MongoHandoffStore>();
 builder.Services.AddScoped<BookmarksLogic>();
+builder.Services.AddScoped<HandoffLogic>();
 builder.Services.AddScoped<InfoLogic>();
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(options =>
 {
@@ -107,8 +115,12 @@ builder.Services.AddControllers().AddJsonOptions(o =>
     // Whole-second instants keep .000 like JavaScript toISOString().
     o.JsonSerializerOptions.Converters.Add(new IsoDateTimeConverter());
 });
+// Web clients can read the v1.2 headers (extensions with host permissions
+// already can; this covers plain web origins).
+string[] exposedHeaders = ["ETag", "Last-Modified", "Retry-After", "X-Sync-Revision", "X-Sync-Size", "X-Handoff-Attempts-Left"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 {
+    p.WithExposedHeaders(exposedHeaders);
     if (settings.AllowedOrigins.Count == 0)
     {
         p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();

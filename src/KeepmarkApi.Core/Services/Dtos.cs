@@ -79,6 +79,45 @@ public sealed class CapabilitiesResponse
     /// (SyncExpiryDays); 0 = never. Lets clients warn their users.</summary>
     [JsonPropertyName("syncExpiryDays")]
     public int SyncExpiryDays { get; set; }
+    /// <summary>Handoff vouchers and their limits; absent when the operator
+    /// turned the feature off (Handoff.Enabled = false).</summary>
+    [JsonPropertyName("handoff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HandoffCapability? Handoff { get; set; }
+}
+
+public sealed class HandoffCapability
+{
+    [JsonPropertyName("defaultTtlSeconds")]
+    public int DefaultTtlSeconds { get; set; }
+    [JsonPropertyName("maxTtlSeconds")]
+    public int MaxTtlSeconds { get; set; }
+    [JsonPropertyName("maxActivePerSync")]
+    public int MaxActivePerSync { get; set; }
+    [JsonPropertyName("maxAttempts")]
+    public int MaxAttempts { get; set; }
+    [JsonPropertyName("maxPayloadBytes")]
+    public int MaxPayloadBytes { get; set; }
+}
+
+public sealed class HandoffCreatedResponse
+{
+    [JsonPropertyName("expiresAt")]
+    public DateTime ExpiresAt { get; set; }
+    [JsonPropertyName("codeRequired")]
+    public bool CodeRequired { get; set; }
+}
+
+public sealed class HandoffRedeemedResponse
+{
+    [JsonPropertyName("payload")]
+    public string Payload { get; set; } = string.Empty;
+}
+
+public sealed class HandoffRevokedResponse
+{
+    [JsonPropertyName("deleted")]
+    public long Deleted { get; set; }
 }
 
 /// <summary>v1.2 metadata envelope. Only present on the extended contract.</summary>

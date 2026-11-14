@@ -8,6 +8,8 @@ public sealed class XbsSettings
     public List<string> AllowedOrigins { get; set; } = [];
     public int DailyNewSyncsLimit { get; set; } = 3;
     public DbSettings Db { get; set; } = new();
+    /// <summary>v1.2 handoff vouchers (Keepmark-only, no Node equivalent).</summary>
+    public HandoffSettings Handoff { get; set; } = new();
     public string Location { get; set; } = string.Empty;
     public LogSettings Log { get; set; } = new();
     public long MaxSyncs { get; set; } = 5242;
@@ -35,6 +37,20 @@ public sealed class XbsSettings
         public int Port { get; set; } = 27017;
         public bool Ssl { get; set; }
         public bool UseSrv { get; set; }
+    }
+
+    /// <summary>One-time, short-lived, end-to-end encrypted sync handoffs
+    /// (POST /bookmarks/:id/handoffs). Validated at startup (HandoffRules.Validate).</summary>
+    public sealed class HandoffSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int DefaultTtlSeconds { get; set; } = 600;
+        public int MaxTtlSeconds { get; set; } = 3600;
+        public int MaxActivePerSync { get; set; } = 5;
+        /// <summary>Wrong codes allowed before a code-protected voucher is deleted.</summary>
+        public int MaxAttempts { get; set; } = 3;
+        /// <summary>Cap on the decoded ciphertext (nonce + data + tag), in bytes.</summary>
+        public int MaxPayloadBytes { get; set; } = 4096;
     }
 
     public sealed class LogSettings

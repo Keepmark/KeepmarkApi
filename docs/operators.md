@@ -22,13 +22,13 @@ exactly as before — no migration on their side, ever.
 | Observability | Bunyan to file/stdout | Leveled logs (console + rotating file), on-the-fly verbosity, redacted sync IDs, per-op timings |
 | Ops | Manual install, manual indexes (incl. the optional 3-week expiry TTL) | Docker Compose (API + Mongo + backups), auto-created indexes, inactive-sync expiry as one setting (`SyncExpiryDays`), healthchecks, `Retry-After` |
 | Backups | DIY | `scripts/mongo-backup.sh` + cron, 7 rolling dumps |
-| Future | Frozen upstream | Opt-in v1.2 (revision metadata, conditional `304` pulls, `DELETE`) — legacy untouched |
+| Future | Frozen upstream | Opt-in v1.2 (revision metadata, conditional `304` pulls, `DELETE`, one-time encrypted handoffs) — legacy untouched |
 
 **Security posture.** Same zero-knowledge design (ciphertext only, capability-URL
 IDs), plus: security headers + `no-store` by default, per-IP throttling with
 `Retry-After`, origin allow-list, proxied deployments via `X-Forwarded-For`
 only when you say so. Open source (AGPL-3.0) and small enough to audit in an afternoon (~2k LOC of
-logic, 193 unit tests, live contract scripts).
+logic, 225 unit tests, live contract scripts).
 
 ## Migration in 10 minutes (zero user impact)
 

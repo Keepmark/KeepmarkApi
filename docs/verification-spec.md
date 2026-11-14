@@ -72,6 +72,11 @@ atomic CAS assertions, and keep v1.1 shapes frozen.
 | `OriginNotPermittedException` | 500 | `OriginNotPermittedException` |
 | `UnspecifiedException` (incl. malformed JSON) | 500 | `UnspecifiedException` |
 | `ServiceNotAvailableException` | 503 | `ServiceNotAvailableException` |
+| `InvalidHandoffRequestException` (v1.2) | 400 | `InvalidHandoffRequestException` |
+| `HandoffAuthFailedException` (v1.2, + `X-Handoff-Attempts-Left`) | 403 | `HandoffAuthFailedException` |
+| `HandoffNotFoundException` (v1.2) | 404 | `HandoffNotFoundException` |
+| `HandoffLimitExceededException` (v1.2) | 406 | `HandoffLimitExceededException` |
+| `HandoffExistsException` (v1.2) | 409 | `HandoffExistsException` |
 
 - **REQ-G3 — Timestamps.** All instants on the wire are UTC ISO-8601 with exactly
   three fractional digits (`yyyy-MM-ddTHH:mm:ss.fffZ`, e.g. `2026-09-25T12:00:00.000Z`),
@@ -289,12 +294,39 @@ except `304` (§6.4) and `204` (favicon missing).
   the extended contract (full read, no 304).
 - **REQ-X5 — `baseRevision` ignored outside X.** A `baseRevision` field sent with
   a legacy version MUST be ignored (timestamp path or no-base path applies).
+- **REQ-X6 — Handoff routes.** `POST /bookmarks/:id/handoffs`,
+  `DELETE /bookmarks/:id/handoffs[/:handoffId]`, `POST /handoffs/:handoffId/redeem`
+  exist only on the extended contract (legacy → `404 NotImplementedException`)
+  and only while `Handoff.Enabled` (else the same 404, and no
+  `capabilities.handoff`). Client protocol and limits: DEVELOPMENT.md
+  "Handoff vouchers".
+- **REQ-X7 — Handoff create.** `handoffId` = canonical unpadded base64url of 32
+  bytes (43 chars); `payload` canonical unpadded base64url, 29–`MaxPayloadBytes`
+  decoded; `authHash` optional, 64 lowercase hex; `ttlSeconds` optional JSON
+  integer in 60–`MaxTtlSeconds` (default `DefaultTtlSeconds`). Missing
+  `handoffId`/`payload` → 400 `RequiredDataNotFoundException`; any other invalid
+  field → 400 `InvalidHandoffRequestException`. Unknown sync → 401 (no touch).
+  Live vouchers ≥ `MaxActivePerSync` → 406 (soft cap). Duplicate → 409.
+  Response `{expiresAt (ms ISO), codeRequired}`.
+- **REQ-X8 — Handoff redeem.** One atomic `findOneAndDelete` filtered on `_id`,
+  `expiresAt > now`, `attempts < MaxAttempts` and `authHash` (= SHA-256 of the
+  sent `auth`, or absent when none sent). On no match against a live
+  code-protected voucher: one atomic `$inc attempts` → 403 + header
+  `X-Handoff-Attempts-Left`; at 0 the voucher is deleted. Every other miss
+  (unknown, malformed ID, expired, redeemed, revoked, locked, `auth` on a
+  voucher without code, sync deleted meanwhile) → 404
+  `HandoffNotFoundException`. Malformed `auth` → 400, no attempt counted.
+- **REQ-X9 — Handoff revoke/cascade.** Revoke one → `{}` or 404 when not that
+  sync's; revoke all → `{deleted}`; both need an existing sync (401). Sync
+  `DELETE` also deletes its vouchers (logged, never fails the delete).
 
 ---
 
 ## 7. Persistence
 
-- **REQ-P1 — Collections.** `bookmarks` and `newsynclogs`, same names as Node.
+- **REQ-P1 — Collections.** `bookmarks` and `newsynclogs`, same names as Node,
+  plus Keepmark-only `handoffs` (`_id` = hex SHA-256 of the handoff ID, `syncId`
+  Binary subtype 4, `payload`, `authHash?`, `attempts`, `createdAt`, `expiresAt`).
   `BookmarkDocument` fields: `_id, bookmarks, lastAccessed, lastUpdated, version,
   revision (default 0), hash, size (default 0), createdAt, metaStamp`. Extra stored fields
   tolerated (`BsonIgnoreExtraElements`).
@@ -306,6 +338,7 @@ except `304` (§6.4) and `204` (favicon missing).
   TTL converged to `SyncExpiryDays` (`SyncExpiryRules.Decide`): `> 0` creates it,
   or drops + recreates an index with a different/no TTL (no `collMod`: the
   `readWrite` user lacks it); `0` drops an existing TTL and leaves a plain index.
+  `handoffs.expiresAt` TTL (`expireAfter: Zero`) and compound `(syncId, expiresAt)`.
 - **REQ-P4 — Connection.** URL-escaped `user:password@`, `authSource` appended when
   non-empty; `UseSrv` → `mongodb+srv://` + TLS; `Ssl` → TLS; `ConnTimeout` honoured.
   Empty username/password fall back to `XBROWSERSYNC_DB_USER` / `XBROWSERSYNC_DB_PWD`.
@@ -466,7 +499,7 @@ tracked `{}` placeholder `appsettings.Local.json`.
 
 ## 11. Test evidence (what exists, what must stay green)
 
-- **REQ-T1 — Unit.** `dotnet test` — 193 xUnit, no infrastructure. Covers: version
+- **REQ-T1 — Unit.** `dotnet test` — 225 xUnit, no infrastructure. Covers: version
   dispatch matrix (incl. `1.1.2 → v2`, `v1.2.0 → v2`), request coercion
   (`42 → "42"`, objects → absent), error map, timestamp truncation/parsing
   (`.87 == .870`), SyncId round-trip/rejection, CAS win/lose/missing via fakes
@@ -484,6 +517,9 @@ tracked `{}` placeholder `appsettings.Local.json`.
 - **REQ-T3 — Live v1.2.** `BASE=… ./scripts/e2e-v12.sh` — 20 checks (meta on all
   responses, `baseRevision` win/conflict, `HEAD` headers, conditional `304`,
   `DELETE`, legacy `404` on HEAD/DELETE, legacy shape regression).
+- **REQ-T3b — Live handoffs.** `BASE=… ./scripts/e2e-handoff.sh` — 27 checks
+  (capability, create/validation/cap/duplicate, single-use redeem, wrong-code
+  countdown + lock, revoke one/all, cascade on sync delete, legacy 404).
 - **REQ-T4 — Concurrency proof.** Same-base race harness → `[200,409]` on this
   server vs `[200,200]` on Node (documents the fixed upstream race), for BOTH
   timestamp and revision bases; plus dirty/pull-refusal scenarios per client rules.
@@ -572,7 +608,7 @@ For each item: state PASS/FAIL with file:line + reproduction (command or test na
 
 ```sh
 cd KeepmarkApi
-dotnet test                                   # unit, no infra (expect 193 pass)
+dotnet test                                   # unit, no infra (expect 225 pass)
 cp .env.example .env                          # set real passwords, chmod 600 .env
 docker compose up --build -d                  # API :8080 in-container
 BASE=http://localhost:<API_PORT> ./scripts/e2e-v1.sh    # expect 26/26

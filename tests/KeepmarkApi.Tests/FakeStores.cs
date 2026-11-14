@@ -129,3 +129,60 @@ public sealed class FakeSyncLogStore : ISyncLogStore
     public Task<long> CountByIpAsync(string ip, CancellationToken ct)
         => Task.FromResult((long)Logs.Count(l => l.Ip == ip));
 }
+
+/// <summary>Handoff fake with the Mongo filters' semantics (live = not
+/// expired and attempts below the cap; auth null = voucher without code).</summary>
+public sealed class FakeHandoffStore : IHandoffStore
+{
+    public readonly Dictionary<string, StoredHandoff> Docs = new();
+
+    private bool IsLive(StoredHandoff h, int maxAttempts, DateTime now) => h.ExpiresAt > now && h.Attempts < maxAttempts;
+
+    public Task<bool> InsertAsync(StoredHandoff handoff, CancellationToken ct)
+        => Task.FromResult(Docs.TryAdd(handoff.Key, handoff));
+
+    public Task<long> CountActiveAsync(byte[] syncId, DateTime now, CancellationToken ct)
+        => Task.FromResult((long)Docs.Values.Count(h => h.SyncId.SequenceEqual(syncId) && h.ExpiresAt > now));
+
+    public Task<StoredHandoff?> TakeAsync(string key, string? authHash, int maxAttempts, DateTime now, CancellationToken ct)
+    {
+        if (Docs.TryGetValue(key, out var h) && IsLive(h, maxAttempts, now) && h.AuthHash == authHash)
+        {
+            Docs.Remove(key);
+            return Task.FromResult<StoredHandoff?>(h);
+        }
+
+        return Task.FromResult<StoredHandoff?>(null);
+    }
+
+    public Task<int?> RecordFailureAsync(string key, int maxAttempts, DateTime now, CancellationToken ct)
+    {
+        if (Docs.TryGetValue(key, out var h) && IsLive(h, maxAttempts, now) && h.AuthHash is not null)
+        {
+            Docs[key] = h with { Attempts = h.Attempts + 1 };
+            return Task.FromResult<int?>(h.Attempts + 1);
+        }
+
+        return Task.FromResult<int?>(null);
+    }
+
+    public Task DeleteExhaustedAsync(string key, int maxAttempts, CancellationToken ct)
+    {
+        if (Docs.TryGetValue(key, out var h) && h.Attempts >= maxAttempts)
+        {
+            Docs.Remove(key);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteAsync(string key, byte[] syncId, CancellationToken ct)
+        => Task.FromResult(Docs.TryGetValue(key, out var h) && h.SyncId.SequenceEqual(syncId) && Docs.Remove(key));
+
+    public Task<long> DeleteBySyncAsync(byte[] syncId, CancellationToken ct)
+    {
+        var keys = Docs.Where(kv => kv.Value.SyncId.SequenceEqual(syncId)).Select(kv => kv.Key).ToList();
+        keys.ForEach(k => Docs.Remove(k));
+        return Task.FromResult((long)keys.Count);
+    }
+}

@@ -21,7 +21,8 @@ public sealed class BookmarksLogic(
     IBookmarkStore store,
     ISyncLogStore logs,
     XbsSettings settings,
-    ILogger<BookmarksLogic>? logger = null)
+    ILogger<BookmarksLogic>? logger = null,
+    IHandoffStore? handoffs = null)
 {
     private readonly ILogger<BookmarksLogic> _log = logger ?? NullLogger<BookmarksLogic>.Instance;
 
@@ -156,6 +157,26 @@ public sealed class BookmarksLogic(
         }
 
         _log.LogInformation("Sync deleted id={Id}", LogSanitizer.SyncId(id));
+        if (handoffs is null)
+        {
+            return;
+        }
+
+        // Its pending handoffs would only hand out a dead sync: drop them too.
+        // The sync is already gone, so a failure here is logged, not raised
+        // (redeem also refuses vouchers whose sync no longer exists).
+        try
+        {
+            var dropped = await handoffs.DeleteBySyncAsync(idBytes, ct).ConfigureAwait(false);
+            if (dropped > 0)
+            {
+                _log.LogInformation("Handoffs of deleted sync dropped id={Id} count={Count}", LogSanitizer.SyncId(id), dropped);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Handoffs of deleted sync not dropped id={Id}", LogSanitizer.SyncId(id));
+        }
     }
 
     public async Task<GetLastUpdatedResponse> GetLastUpdatedAsync(string id, DateTime now, CancellationToken ct = default)
@@ -393,7 +414,9 @@ public sealed class InfoLogic(BookmarksLogic bookmarks, XbsSettings settings, IL
             Message = HtmlSanitizer.StripScripts(settings.Status.Message),
             Status = (int)ServiceStatus.Offline,
             Version = XbsVersions.ApiVersion,
-            Capabilities = extended ? new CapabilitiesResponse { SyncExpiryDays = settings.SyncExpiryDays } : null,
+            Capabilities = extended
+                ? new CapabilitiesResponse { SyncExpiryDays = settings.SyncExpiryDays, Handoff = HandoffLogic.Capability(settings) }
+                : null,
         };
 
         if (settings.Status.Online)

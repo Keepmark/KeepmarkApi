@@ -10,8 +10,9 @@ The reference Node service lives in `../api` of the development checkout.
 ## Status
 
 - Contract: v1.1.x frozen (Node parity) + v1.2 extended (opt-in, see below).
-- Tests: 193 xUnit (no infra) + `scripts/e2e-v1.sh` (26 checks) +
-  `scripts/e2e-v12.sh` (20 checks) against live Mongo, all green.
+- Tests: 225 xUnit (no infra) + `scripts/e2e-v1.sh` (26 checks) +
+  `scripts/e2e-v12.sh` (20 checks) + `scripts/e2e-handoff.sh` (27 checks)
+  against live Mongo.
 - Verified compat matrix: new⇄old clients/servers, concurrent-push chaos —
   see [Testing](#testing).
 - **Run a public service?** Start with [`operators.md`](operators.md):
@@ -25,26 +26,29 @@ The reference Node service lives in `../api` of the development checkout.
     security + `no-store` headers, hot verbosity gate, redacted settings dump,
     Mongo index bootstrap.
   - `Controllers/` — `BookmarksController` (CRUD + `HEAD`, conditional `GET`,
-    contract shaping legacy/extended), `InfoController` (`/info` + v1.2
-    `capabilities`), `RootController` (landing page with logo, status, credits).
+    contract shaping legacy/extended), `HandoffsController` (v1.2 handoff
+    vouchers), `InfoController` (`/info` + v1.2 `capabilities`),
+    `RootController` (landing page with logo, status, credits).
   - `Data/` — `MongoContext` (connection builder, `XBROWSERSYNC_DB_*` fallback,
-    TTL + `ipAddress` indexes, `SyncExpiryDays` TTL) + `MongoStores` (timed operations).
+    TTL + `ipAddress` indexes, `SyncExpiryDays` TTL, `handoffs` TTL) +
+    `MongoStores` (timed operations, `MongoHandoffStore`).
   - `Middleware/` — `ErrorHandlerMiddleware` (`XbsException` → status,
     body-too-large → 413, routing 404/405 → 404 shape, rest → 500),
     `OriginGuardMiddleware` (exact-string origins only).
   - `Models/` — `BookmarkDocument` (`_id` = BSON Binary subtype 4, 16 RFC 4122
-    bytes — never `Guid`), `NewSyncLogDocument`.
+    bytes — never `Guid`), `NewSyncLogDocument`, `HandoffDocument`.
   - `Logging/` — `LogLevelWatcher` (on-the-fly level switch, no restart).
   - `wwwroot/` — `logo.svg` (stacked logo, 5D tile + white wordmark, landing page), `logo.png`,
     `favicon.png` (from `../KeepmarkMobile/brand`).
 - `src/KeepmarkApi.Core` (net10.0, runtime-free — no ASP.NET Core reference):
   `Config` (settings + versions), `Errors` (+ `ErrorMap`), `Uuid/SyncId`,
   `Routing/ApiVersioning`, `Text/HtmlSanitizer`, `Time/SyncTime`, `Stores`
-  (contracts), `Content/BlobMeta`, `Logic` (rules), `Requests` (body validation),
+  (contracts, incl. `IHandoffStore`), `Content/BlobMeta`, `Logic` (rules;
+  `HandoffLogic` + `HandoffRules` + `HandoffRequests`), `Requests` (body validation),
   `Shaping/ResponseShapes` (legacy freeze), `Logging` (levels, gate, sanitizer,
   rotating file sink).
 - `tests/KeepmarkApi.Tests` (xUnit) — in-memory fakes, full rule matrix.
-- `scripts/` — `e2e-v1.sh`, `e2e-v12.sh` (curl contract checks),
+- `scripts/` — `e2e-v1.sh`, `e2e-v12.sh`, `e2e-handoff.sh` (curl contract checks),
   `mongo-backup.sh`.
 - `mongo-init/01-create-user.sh` — least-privilege DB user on first init.
 
@@ -56,13 +60,16 @@ Error shape is always `{code, message}` with the Node status codes.
 
 | Call | v1.1 | v1.2 (`^1.2.0`) |
 |---|---|---|
-| `GET /info` | `{location, maxSyncSize, message, status, version}` | + `capabilities {revision, conditionalGet, delete, syncExpiryDays}` |
+| `GET /info` | `{location, maxSyncSize, message, status, version}` | + `capabilities {revision, conditionalGet, delete, syncExpiryDays, handoff?}` |
 | `POST /bookmarks` | `~1.0.0`: `{bookmarks}` · `^1.1.3`: `{version}` | same, + `meta` in response |
 | `GET /bookmarks/:id` | `{bookmarks, version, lastUpdated}` | + `meta`; honors `If-None-Match` → `304` (ignored outside v1.2) |
 | `PUT /bookmarks/:id` | v1: blind write · v2: `lastUpdated` base check → `409` | + `baseRevision` (atomic CAS on revision, wins over timestamp) |
 | `GET /:id/lastUpdated`, `GET /:id/version` | as Node | unchanged |
 | `HEAD /bookmarks/:id` | `404` | `ETag`, `Last-Modified`, `X-Sync-Revision`, `X-Sync-Size` |
-| `DELETE /bookmarks/:id` | `404` | `200`, sync removed |
+| `DELETE /bookmarks/:id` | `404` | `200`, sync removed (its handoffs too) |
+| `POST /bookmarks/:id/handoffs` | `404` | offer a handoff voucher → `{expiresAt, codeRequired}` |
+| `DELETE /bookmarks/:id/handoffs[/:handoffId]` | `404` | revoke one (`{}`) or all (`{deleted}`) |
+| `POST /handoffs/:handoffId/redeem` | `404` | single use → `{payload}` |
 | `GET /` | landing page (logo, live status, credits) | same |
 
 `meta = {revision, hash, size, createdAt}`. `revision` starts at 1 and bumps on
@@ -95,6 +102,68 @@ legacy clients only enforce the minimum (`1.1.9`), so nothing breaks.
   Both are a single atomic filter.
 - The server never sees plaintext and cannot merge: conflict resolution is
   always client-side (pull, merge locally, push with fresh base).
+
+### Handoff vouchers
+
+A one-time, short-lived way to hand a sync to another device without a
+lasting credential in chats or clipboards (the v1 shared link
+`keepmark://sync?v=1&…&k=` carries the derived key itself). The server stores
+only ciphertext it cannot open; the secret travels in the link.
+
+**Client protocol** (all HKDF are HKDF-SHA256, empty salt, 32-byte output;
+base64url = unpadded, URL-safe alphabet):
+
+1. Pick random 32 bytes `V`. Optional 6-digit code `c` (shown apart from the
+   link, e.g. said aloud). `ikm = V` without a code, `V ‖ UTF-8(c)` with one.
+2. `handoffId = base64url(HKDF(V, info "keepmark-handoff-id"))` — never
+   depends on the code, so every wrong code hits the same voucher's counter.
+3. `encKey = HKDF(ikm, "keepmark-handoff-enc")`;
+   with a code, `auth = base64url(HKDF(ikm, "keepmark-handoff-auth"))` and
+   `authHash = hex(SHA-256(raw auth bytes))`.
+4. `payload = base64url(nonce12 ‖ AES-256-GCM(encKey, plaintext, aad) ‖ tag16)`,
+   plaintext `{"v":1,"s":serviceUrl,"id":syncId,"k":derivedKeyBase64,"l":label?}`,
+   `aad = UTF-8("keepmark-handoff-v1|" + handoffId + "|" + s)` with `s` exactly
+   as written in the link.
+5. `POST /bookmarks/:id/handoffs {handoffId, payload, ttlSeconds?, authHash?}`,
+   then share `keepmark://sync?v=2&s=<service, EscapeDataString>&t=<base64url V>`
+   plus `&c=1` when a code is needed.
+6. The receiver recomputes `handoffId` (and `auth` from the typed code),
+   `POST /handoffs/:handoffId/redeem {auth?}`, decrypts, checks that the
+   payload's `s` equals the link's, then connects with the key as with a v1 link.
+
+Reference vector (`HandoffTests.ClientVector_…`, `scripts/e2e-handoff.sh`):
+`V` = bytes `00..1f` (`t=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8`), code
+`123456` → `handoffId tGggaQeJDZf0F3QGzcz8iro8a28lqeDJlyvuhXEP6ys`,
+`encKey 1030d5c1…64f505fe` (no code: `4b96080c…f0c9c692`),
+`auth 5MgSvJvzkiItQgb54bdjmJXprBtSWLThiXDGISEiBRc`,
+`authHash f00e72cc…198eacdc` (full values in the test).
+
+**Server rules** (`HandoffLogic`, extended contract only):
+
+- Create: the sync must exist (`401` otherwise; read-only, no `lastAccessed`
+  touch); `ttlSeconds` default `Handoff.DefaultTtlSeconds` (600), range
+  60–`MaxTtlSeconds` (3600) else `400 InvalidHandoffRequestException`; payload
+  29–`MaxPayloadBytes` (4096) decoded bytes; at most `MaxActivePerSync` (5) live
+  vouchers per sync → `406 HandoffLimitExceededException` (soft cap: concurrent
+  creates may overshoot by those in flight); same ID twice → `409 HandoffExistsException`.
+- Stored as `_id = hex(SHA-256(handoffId bytes))`, so a database dump holds no
+  redeemable ID; logs show only that key truncated (path segments of 43
+  base64url characters are redacted too).
+- Redeem is a single atomic `findOneAndDelete` on a live voucher (not expired,
+  attempts below `MaxAttempts`, matching `authHash`). A voucher whose sync was
+  deleted meanwhile is dropped and answers `404`.
+- Code-protected: a wrong **or missing** `auth` is one atomic `$inc` of
+  `attempts` → `403 HandoffAuthFailedException` with
+  `X-Handoff-Attempts-Left`; at `0` the voucher is deleted. An `auth` sent to a
+  voucher without code is a plain `404` (voucher kept).
+- Unknown, malformed, expired, redeemed, revoked and locked vouchers all
+  answer `404 HandoffNotFoundException`.
+- Revoke: `DELETE /bookmarks/:id/handoffs/:handoffId` (`404` when it is not
+  that sync's) or all with `DELETE /bookmarks/:id/handoffs`; `DELETE /bookmarks/:id`
+  drops the sync's vouchers too. Expired vouchers are swept by the
+  `handoffs.expiresAt` TTL index; reads never rely on the sweep.
+- `Handoff.Enabled = false`: routes answer the `404` catch-all and
+  `capabilities.handoff` is absent. Clients must check it before offering a v2 link.
 
 ### Client multi-sync and recovery boundaries
 
@@ -132,6 +201,7 @@ tracked `{}` placeholder — credentials belong in `.env` (chmod 600).
 |---|---|---|
 | `AllowedOrigins` | `[]` (all) | exact strings only (no `RegExp`) |
 | `DailyNewSyncsLimit` | `3` | per IP/day, `0` disables |
+| `Handoff.*` | on, `600`/`3600` s, `5`, `3`, `4096` | `Enabled`, `DefaultTtlSeconds`, `MaxTtlSeconds` (60–86400), `MaxActivePerSync` (1–100), `MaxAttempts` (1–10), `MaxPayloadBytes` (256–65536); out of range → exit 1 |
 | `Db.*` | `127.0.0.1:27017/xbrowsersync`, `authSource=admin` | `UseSrv` for `mongodb+srv://` |
 | `Location` | `""` | ISO country code, uppercased in `/info` |
 | `Log.Stdout.Level` / `Log.File.*` | `info` / file on | `trace/debug/info/warn/error/fatal` |
@@ -292,13 +362,15 @@ seconds. Tune `throttle.*`; `0` disables (restart to apply).
 ## Testing
 
 ```sh
-dotnet test                                # 193 xUnit, no infra
+dotnet test                                # 225 xUnit, no infra
 BASE=http://localhost:8090 ./scripts/e2e-v1.sh    # 26 contract checks, live
 BASE=http://localhost:8090 ./scripts/e2e-v12.sh   # 20 v1.2 checks, live
+BASE=http://localhost:8090 ./scripts/e2e-handoff.sh  # 27 handoff checks, live
 ```
 
 `Core` is runtime-free, so the whole rule matrix (quotas, limits, CAS win/lose,
-revision lifecycle, legacy shape freeze, levels, redaction) runs against
+revision lifecycle, legacy shape freeze, levels, redaction, handoff
+create/redeem/strike/revoke + client vector) runs against
 in-memory fakes. Live-only: real-concurrency races and HTTP middleware — covered
 by the scripts plus the chaos harness (`rev-race` → `[200,409]`).
 

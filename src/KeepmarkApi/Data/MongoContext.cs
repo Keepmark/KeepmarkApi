@@ -48,6 +48,7 @@ public sealed class MongoContext
 
     public IMongoCollection<BookmarkDocument> Bookmarks => _db.GetCollection<BookmarkDocument>("bookmarks");
     public IMongoCollection<NewSyncLogDocument> NewSyncLogs => _db.GetCollection<NewSyncLogDocument>("newsynclogs");
+    public IMongoCollection<HandoffDocument> Handoffs => _db.GetCollection<HandoffDocument>("handoffs");
 
     public async Task EnsureIndexesAsync(int syncExpiryDays, ILogger log, CancellationToken ct = default)
     {
@@ -68,6 +69,18 @@ public sealed class MongoContext
                 Builders<NewSyncLogDocument>.IndexKeys
                     .Ascending(x => x.IpAddress)
                     .Ascending(x => x.ExpiresAt)),
+            cancellationToken: ct).ConfigureAwait(false);
+        // Handoff vouchers: Mongo's TTL monitor sweeps expired ones (about once
+        // a minute; reads also filter on expiresAt, so a late sweep never
+        // revives one). syncId + expiresAt serves the per-sync cap and revoke-all.
+        await Handoffs.Indexes.CreateOneAsync(
+            new CreateIndexModel<HandoffDocument>(
+                Builders<HandoffDocument>.IndexKeys.Ascending(x => x.ExpiresAt),
+                new CreateIndexOptions { ExpireAfter = TimeSpan.Zero }),
+            cancellationToken: ct).ConfigureAwait(false);
+        await Handoffs.Indexes.CreateOneAsync(
+            new CreateIndexModel<HandoffDocument>(
+                Builders<HandoffDocument>.IndexKeys.Ascending(x => x.SyncId).Ascending(x => x.ExpiresAt)),
             cancellationToken: ct).ConfigureAwait(false);
     }
 

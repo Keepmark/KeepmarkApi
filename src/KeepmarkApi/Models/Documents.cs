@@ -63,3 +63,32 @@ public sealed class NewSyncLogDocument
     [BsonElement("syncCreated")]
     public DateTime SyncCreated { get; set; }
 }
+
+/// <summary>v1.2 handoff voucher (collection handoffs). _id = SHA-256 hex of
+/// the client's handoff ID; syncId = the sync's 16 bytes, Binary subtype 4
+/// like bookmarks._id. payload is opaque client ciphertext.</summary>
+[BsonIgnoreExtraElements]
+public sealed class HandoffDocument
+{
+    [BsonId]
+    public string Id { get; set; } = string.Empty;
+
+    [BsonElement("syncId")]
+    public BsonBinaryData SyncId { get; set; } = null!;
+
+    [BsonElement("payload")]
+    public string Payload { get; set; } = string.Empty;
+
+    [BsonElement("authHash")]
+    [BsonIgnoreIfNull]
+    public string? AuthHash { get; set; }
+
+    [BsonElement("attempts")]
+    public int Attempts { get; set; }
+
+    [BsonElement("createdAt")]
+    public DateTime CreatedAt { get; set; }
+
+    [BsonElement("expiresAt")]
+    public DateTime ExpiresAt { get; set; }
+}

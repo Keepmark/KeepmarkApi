@@ -16,7 +16,8 @@ Paste everything below this comment into Docker Hub > Repository > Overview.
 Keepmark Server stores encrypted bookmark syncs for xBrowserSync and Keepmark
 clients. It speaks the exact xBrowserSync API v1.1.13 contract, so **official
 xBrowserSync apps and Keepmark apps work unchanged**, and adds an opt-in v1.2
-contract (revisions, conflict detection, cheap change checks, sync delete).
+contract (revisions, conflict detection, cheap change checks, sync delete,
+one-time encrypted handoffs).
 
 It never sees plaintext: clients encrypt before upload, the server stores
 ciphertext only.
@@ -48,7 +49,7 @@ Pin a version tag (`1.2.0`) in production; `latest` moves with each release.
   quota, an origin allow-list, security headers, sync IDs truncated in every
   log line, optional deletion of unused syncs.
 - **Small and auditable.** One runtime dependency (`MongoDB.Driver`), about 2k
-  lines of logic, 193 unit tests plus live contract scripts.
+  lines of logic, 225 unit tests plus live contract scripts.
 
 ## Requirements
 
