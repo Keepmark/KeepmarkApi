@@ -206,6 +206,11 @@ app.Use(async (ctx, next) =>
     await next().ConfigureAwait(false);
 });
 
+// Startup lines (REQ-LOG5): URL + level at Info, settings minus the DB password at Debug.
+app.Logger.LogInformation("Service started at {Url} (log level: {Level})",
+    BuildUrl(settings), XbsLogLevels.Name(gate.MinLevel));
+app.Logger.LogDebug("Effective settings: {Settings}", DescribeSettings(settings));
+
 // Request log with redacted sync IDs (IDs are bearer tokens — never log full).
 // Info: one summary line. Debug (verbose): IP, version header, sizes, timing.
 // Registered OUTSIDE the error handler and in a finally, so error responses
@@ -283,7 +288,9 @@ static string DescribeSettings(XbsSettings s)
     + $"location={s.Location} maxSyncs={s.MaxSyncs} maxSyncSize={s.MaxSyncSize} "
     + $"behindProxy={s.Server.BehindProxy} https={s.Server.Https.Enabled} relativePath={s.Server.RelativePath} "
     + $"allowNewSyncs={s.Status.AllowNewSyncs} online={s.Status.Online} syncExpiryDays={s.SyncExpiryDays} "
-    + $"throttle={s.Throttle.MaxRequests}/{s.Throttle.TimeWindow}ms";
+    + $"throttle={s.Throttle.MaxRequests}/{s.Throttle.TimeWindow}ms "
+    + $"handoff={s.Handoff.Enabled} ttl={s.Handoff.DefaultTtlSeconds}/{s.Handoff.MaxTtlSeconds}s "
+    + $"perSync={s.Handoff.MaxActivePerSync} attempts={s.Handoff.MaxAttempts} payload={s.Handoff.MaxPayloadBytes}B";
 
 static bool IsValidLocation(string location)
 {

@@ -27,8 +27,8 @@ internal static class VersionHeader
 public sealed class BookmarksController(BookmarksLogic logic) : ControllerBase
 {
     private string? Ip => HttpContext.Connection.RemoteIpAddress?.ToString();
-    private string Accepted => VersionHeader.Resolve(Request);
-    private bool Extended => ApiVersioning.IsExtendedContract(Accepted);
+    private string AcceptVersion => VersionHeader.Resolve(Request);
+    private bool Extended => ApiVersioning.IsExtendedContract(AcceptVersion);
 
     /// <summary>Reads the body like express.json(): non-JSON content types and
     /// empty bodies are {} (→ 400 RequiredData), malformed JSON → 500
@@ -44,7 +44,7 @@ public sealed class BookmarksController(BookmarksLogic logic) : ControllerBase
     public async Task<IActionResult> Create(CancellationToken ct)
     {
         var body = await ReadBodyAsync(ct).ConfigureAwait(false);
-        var route = ApiVersioning.BookmarksRouteVersion(Accepted);
+        var route = ApiVersioning.BookmarksRouteVersion(AcceptVersion);
         var now = DateTime.UtcNow;
         if (route == 1)
         {
@@ -103,7 +103,7 @@ public sealed class BookmarksController(BookmarksLogic logic) : ControllerBase
     public async Task<IActionResult> Update(string id, CancellationToken ct)
     {
         var body = await ReadBodyAsync(ct).ConfigureAwait(false);
-        var route = ApiVersioning.BookmarksRouteVersion(Accepted);
+        var route = ApiVersioning.BookmarksRouteVersion(AcceptVersion);
         if (route == 1)
         {
             var (bookmarks, _, _) = BookmarkRequests.ParseUpdate(body);
@@ -135,7 +135,7 @@ public sealed class BookmarksController(BookmarksLogic logic) : ControllerBase
     /// <summary>Node's ^ ranges match any 1.x (naive major compare); anything else 412s.</summary>
     private void EnsureMajorOne()
     {
-        if (ApiVersioning.Parse(Accepted).Major != 1)
+        if (ApiVersioning.Parse(AcceptVersion).Major != 1)
         {
             throw new UnsupportedVersionException();
         }
