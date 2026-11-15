@@ -17,7 +17,7 @@ same database:
 ```sh
 mongodump --db xbrowsersync --out ~/xbs-backup-$(date +%F)
 
-docker pull keepmark/keepmark-api:1.2.0
+docker pull keepmark/keepmark-api:1.2.1
 
 sudo systemctl stop xbrowsersync      # or however you run the Node service
 
@@ -26,7 +26,7 @@ docker run -d --name keepmark-server --restart unless-stopped --network host \
   -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' \
   -e Log__File__Enabled=false \
-  keepmark/keepmark-api:1.2.0
+  keepmark/keepmark-api:1.2.1
 
 curl localhost:8080/info
 ```
@@ -34,7 +34,7 @@ curl localhost:8080/info
 The image is published on Docker Hub as
 [`keepmark/keepmark-api`](https://hub.docker.com/r/keepmark/keepmark-api).
 Prefer building it yourself? `git clone` this repository and run
-`docker build -t keepmark/keepmark-api:1.2.0 .` instead of the pull.
+`docker build -t keepmark/keepmark-api:1.2.1 .` instead of the pull.
 
 Done. Your reverse proxy, TLS and DNS stay as they are, because Keepmark
 Server answers on the same port. `--network host` lets the container reach a
@@ -150,7 +150,8 @@ Details: [developer guide](DEVELOPMENT.md#inactive-sync-expiry).
 3. Open an existing xBrowserSync or Keepmark app and sync. It must work with no
    change on the device.
 4. Optional, on a test database only (they create syncs):
-   `BASE=http://localhost:8080 ./scripts/e2e-v1.sh` (26 checks).
+   `BASE=http://localhost:8080 ./scripts/e2e-v1.sh` (26 checks), plus
+   `e2e-v12.sh` (20) and `e2e-handoff.sh` (26) for the Keepmark extensions.
 
 If the service exits with `Unable to connect to database`, check `Db__Host`
 and the credentials (`docker logs keepmark-server`).

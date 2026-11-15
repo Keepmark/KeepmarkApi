@@ -82,7 +82,7 @@ Browser sync is automatic; Android syncs while visible, with **Sync now** on bot
 
 The image is published on Docker Hub as
 **[`keepmark/keepmark-api`](https://hub.docker.com/r/keepmark/keepmark-api)**
-(`1.2.0`, `latest`). The bundled Compose stack runs it with MongoDB 7:
+(`1.2.1`, `latest`). The bundled Compose stack runs it with MongoDB 7:
 
 ```sh
 git clone https://github.com/Keepmark/KeepmarkApi.git keepmark-server && cd keepmark-server
@@ -113,6 +113,7 @@ Set these in `.env` (copied from `.env.example`) before `docker compose up`.
 | `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` or `fatal` |
 | `DAILY_NEW_SYNCS_LIMIT` | `3` | New syncs allowed per IP per UTC day, `0` = no limit |
 | `SYNC_EXPIRY_DAYS` | `0` | Delete syncs not read or written for this many days, `0` = never |
+| `HANDOFF_ENABLED` | `true` | One-time handoff links for Keepmark clients, `false` = off |
 
 ### Every setting
 
@@ -130,6 +131,11 @@ either in the `environment:` block of `docker-compose.yml` or in your shell.
 | `Db__AuthSource` | `admin` | Database that holds the user |
 | `Db__ConnTimeout` | `30000` | Connection timeout, ms |
 | `Db__UseSrv` / `Db__Ssl` | `false` | `mongodb+srv://` URL / TLS to MongoDB |
+| `Handoff__Enabled` | `true` | One-time encrypted handoffs (v1.2); `false` hides them from `/info` and their routes answer `404` |
+| `Handoff__DefaultTtlSeconds` / `Handoff__MaxTtlSeconds` | `600` / `3600` | Voucher lifetime when the client sends none / the most it may ask (60–86400) |
+| `Handoff__MaxActivePerSync` | `5` | Live vouchers per sync (1–100) |
+| `Handoff__MaxAttempts` | `3` | Wrong codes before a code-protected voucher is deleted (1–10) |
+| `Handoff__MaxPayloadBytes` | `4096` | Max encrypted voucher payload (256–65536) |
 | `Location` | empty | Two-letter country code shown in `/info` |
 | `Log__Stdout__Enabled` / `Log__Stdout__Level` | `true` / `info` | Console log |
 | `Log__File__Enabled` / `Log__File__Level` | `true` / `info` | File log |
@@ -151,6 +157,28 @@ either in the `environment:` block of `docker-compose.yml` or in your shell.
 Only the log level changes without a restart (edit `appsettings.Local.json`);
 everything else applies at startup.
 
+## Upgrading
+
+From any earlier Keepmark API image (or 1.2.0 to 1.2.1):
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+No data migration: the existing `bookmarks` and `newsynclogs` stay as they are.
+1.2.1 adds one-time handoffs; at startup it creates the `handoffs` collection
+with its `expiresAt` TTL index, which sweeps expired vouchers. Check that they
+are on (absent when `Handoff__Enabled=false`):
+
+```sh
+curl -s -H 'Accept-Version: 1.2.0' localhost:8080/info
+# ... "capabilities":{ ..., "handoff":{"defaultTtlSeconds":600,"maxTtlSeconds":3600,...} }
+```
+
+`/info` keeps reporting `"version":"1.2.0"`: that is the API contract version
+clients negotiate, not the image tag. Out-of-range `Handoff__*` values stop the
+container at startup with the reason in `docker logs`.
+
 ## Already running xBrowserSync?
 
 Switching takes about ten minutes with no data conversion: Keepmark Server
@@ -158,12 +186,12 @@ uses your xBrowserSync MongoDB database as it is, your users change nothing,
 and going back means starting Node again. In short:
 
 ```sh
-docker pull keepmark/keepmark-api:1.2.0
+docker pull keepmark/keepmark-api:1.2.1
 sudo systemctl stop xbrowsersync
 docker run -d --name keepmark-server --restart unless-stopped --network host \
   -e Db__Host=127.0.0.1 -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' -e Log__File__Enabled=false \
-  keepmark/keepmark-api:1.2.0
+  keepmark/keepmark-api:1.2.1
 ```
 
 Read the **[migration guide](docs/migration.md)** before switching: backup,

@@ -13,3 +13,4 @@ docker-compose.override.yml
 .env
 appsettings.Local.json
 mongo-data/
+.claude/

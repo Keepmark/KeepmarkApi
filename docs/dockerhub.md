@@ -34,9 +34,10 @@ ciphertext only.
 
 | Tag | Notes |
 |---|---|
-| `1.2.0`, `latest` | Current release, `linux/amd64` |
+| `1.2.1`, `latest` | Current release, `linux/amd64` (adds one-time handoffs) |
+| `1.2.0` | Previous release |
 
-Pin a version tag (`1.2.0`) in production; `latest` moves with each release.
+Pin a version tag (`1.2.1`) in production; `latest` moves with each release.
 
 ## Why run it
 
@@ -105,7 +106,7 @@ are created automatically at startup.
          start_period: 20s
 
      api:
-       image: keepmark/keepmark-api:1.2.0
+       image: keepmark/keepmark-api:1.2.1
        restart: unless-stopped
        depends_on:
          mongo:
@@ -151,7 +152,7 @@ docker run -d --name keepmark-server --restart unless-stopped -p 8080:8080 \
   -e Db__Host=your-mongo-host \
   -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' \
-  keepmark/keepmark-api:1.2.0
+  keepmark/keepmark-api:1.2.1
 ```
 
 If MongoDB runs on the same host, use `--network host` and
@@ -162,6 +163,28 @@ The database user needs `readWrite` on the `xbrowsersync` database:
 ```sh
 mongosh --eval "db.getSiblingDB('admin').createUser({user:'xbrowsersyncdb',pwd:'<pwd>',roles:[{role:'readWrite',db:'xbrowsersync'}]})"
 ```
+
+## Upgrading
+
+From any earlier Keepmark API image (or 1.2.0 to 1.2.1):
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+No data migration: the existing `bookmarks` and `newsynclogs` stay as they are.
+1.2.1 adds one-time handoffs; at startup it creates the `handoffs` collection
+with its `expiresAt` TTL index, which sweeps expired vouchers. Check that they
+are on (absent when `Handoff__Enabled=false`):
+
+```sh
+curl -s -H 'Accept-Version: 1.2.0' localhost:8080/info
+# ... "capabilities":{ ..., "handoff":{"defaultTtlSeconds":600,"maxTtlSeconds":3600,...} }
+```
+
+`/info` keeps reporting `"version":"1.2.0"`: that is the API contract version
+clients negotiate, not the image tag. Out-of-range `Handoff__*` values stop the
+container at startup with the reason in `docker logs`.
 
 ## Already running xBrowserSync?
 
@@ -199,6 +222,11 @@ change.
 | `MaxSyncs` | `5242` | Total syncs before new ones are refused, `0` = unlimited |
 | `MaxSyncSize` | `1048576` | Max sync size in bytes (1 MB) |
 | `SyncExpiryDays` | `0` | Delete syncs not read or written for N days, `0` = never |
+| `Handoff__Enabled` | `true` | One-time encrypted handoffs (v1.2); `false` hides them from `/info` and their routes answer `404` |
+| `Handoff__DefaultTtlSeconds` / `Handoff__MaxTtlSeconds` | `600` / `3600` | Voucher lifetime when the client sends none / the most it may ask (60–86400) |
+| `Handoff__MaxActivePerSync` | `5` | Live vouchers per sync (1–100) |
+| `Handoff__MaxAttempts` | `3` | Wrong codes before a code-protected voucher is deleted (1–10) |
+| `Handoff__MaxPayloadBytes` | `4096` | Max encrypted voucher payload (256–65536) |
 | `Throttle__MaxRequests` / `Throttle__TimeWindow` | `1000` / `300000` | Requests per IP per window (ms), `0` = off |
 | `Log__Stdout__Level` | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal` |
 | `Log__File__Enabled` / `Log__File__Level` | `true` / `info` | Rotating file log (`false` = console only) |

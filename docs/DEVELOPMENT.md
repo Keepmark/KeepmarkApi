@@ -272,7 +272,12 @@ docker run --rm -v keepmarkapi_mongo-dumps:/data alpine chown 999:999 /data
 docker compose up -d           # pulls keepmark/keepmark-api:<version> from Docker Hub
 docker compose up -d --build   # or: build from this checkout (same tag)
 curl localhost:${API_PORT:-8080}/info
+docker compose pull && docker compose up -d   # upgrade: no data migration
 ```
+
+`HANDOFF_ENABLED` (`.env`, default `true`) maps to `Handoff__Enabled`; the
+other `Handoff.*` limits are in [Configuration](#configuration). The
+`handoffs` collection and its TTL index are created at startup.
 
 The image creates `/app/logs` owned by `app` and sets
 `Log__File__Path=/app/logs/api.log`, so a fresh `api-logs` volume is writable
@@ -288,10 +293,12 @@ paste it into Docker Hub > Overview after every change.
 1. Bump `<Version>` in `src/KeepmarkApi/KeepmarkApi.csproj`, then update the
    tag everywhere it is pinned: `docker-compose.yml`, `README.md`,
    `docs/migration.md`, `docs/dockerhub.md` (`grep -rn "keepmark-api:"`).
-2. Build and smoke-test (`/info` must report the new version):
+2. Build and smoke-test. `/info` reports the **protocol** version
+   (`XbsVersions.ApiVersion`, still `1.2.0`), not the image version: bump it only
+   when the contract changes. Check the image label instead:
 
    ```sh
-   V=1.2.0
+   V=1.2.1
    docker build --pull -t keepmark/keepmark-api:$V -t keepmark/keepmark-api:latest \
      --label org.opencontainers.image.version=$V \
      --label org.opencontainers.image.revision=$(git rev-parse --short HEAD) .

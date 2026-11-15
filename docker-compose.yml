@@ -32,7 +32,7 @@ services:
         max-file: "3"
 
   api:
-    image: keepmark/keepmark-api:1.2.0
+    image: keepmark/keepmark-api:1.2.1
     build: .
     restart: unless-stopped
     depends_on:
@@ -53,6 +53,8 @@ services:
       DailyNewSyncsLimit: ${DAILY_NEW_SYNCS_LIMIT:-3}
       # Delete syncs not accessed for N days (0 = never). Applied at startup.
       SyncExpiryDays: ${SYNC_EXPIRY_DAYS:-0}
+      # One-time encrypted sync handoffs (v1.2, Keepmark clients). false = off.
+      Handoff__Enabled: ${HANDOFF_ENABLED:-true}
       Log__Stdout__Level: ${LOG_LEVEL:-info}
       Log__File__Path: /app/logs/api.log
       XBROWSERSYNC_DB_USER: ${XBROWSERSYNC_DB_USER}
