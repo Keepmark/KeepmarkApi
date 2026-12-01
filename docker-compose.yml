@@ -32,7 +32,7 @@ services:
         max-file: "3"
 
   api:
-    image: keepmark/keepmark-api:1.2.1
+    image: keepmark/keepmark-api:1.2.2
     build: .
     restart: unless-stopped
     depends_on:

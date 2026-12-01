@@ -34,10 +34,11 @@ ciphertext only.
 
 | Tag | Notes |
 |---|---|
-| `1.2.1`, `latest` | Current release, `linux/amd64` (adds one-time handoffs) |
+| `1.2.2`, `latest` | Current release, `linux/amd64` (.NET 10.0.15 runtime, MongoDB driver 3.14.1) |
+| `1.2.1` | Adds one-time handoffs |
 | `1.2.0` | Previous release |
 
-Pin a version tag (`1.2.1`) in production; `latest` moves with each release.
+Pin a version tag (`1.2.2`) in production; `latest` moves with each release.
 
 ## Why run it
 
@@ -106,7 +107,7 @@ are created automatically at startup.
          start_period: 20s
 
      api:
-       image: keepmark/keepmark-api:1.2.1
+       image: keepmark/keepmark-api:1.2.2
        restart: unless-stopped
        depends_on:
          mongo:
@@ -152,7 +153,7 @@ docker run -d --name keepmark-server --restart unless-stopped -p 8080:8080 \
   -e Db__Host=your-mongo-host \
   -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' \
-  keepmark/keepmark-api:1.2.1
+  keepmark/keepmark-api:1.2.2
 ```
 
 If MongoDB runs on the same host, use `--network host` and
@@ -166,14 +167,14 @@ mongosh --eval "db.getSiblingDB('admin').createUser({user:'xbrowsersyncdb',pwd:'
 
 ## Upgrading
 
-From any earlier Keepmark API image (or 1.2.0 to 1.2.1):
+From any earlier Keepmark API image (or 1.2.x to 1.2.2):
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
 No data migration: the existing `bookmarks` and `newsynclogs` stay as they are.
-1.2.1 adds one-time handoffs; at startup it creates the `handoffs` collection
+1.2.1 added one-time handoffs (1.2.2 updates the .NET runtime and MongoDB driver); at startup it creates the `handoffs` collection
 with its `expiresAt` TTL index, which sweeps expired vouchers. Check that they
 are on (absent when `Handoff__Enabled=false`):
 

@@ -17,7 +17,7 @@ same database:
 ```sh
 mongodump --db xbrowsersync --out ~/xbs-backup-$(date +%F)
 
-docker pull keepmark/keepmark-api:1.2.1
+docker pull keepmark/keepmark-api:1.2.2
 
 sudo systemctl stop xbrowsersync      # or however you run the Node service
 
@@ -26,7 +26,7 @@ docker run -d --name keepmark-server --restart unless-stopped --network host \
   -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' \
   -e Log__File__Enabled=false \
-  keepmark/keepmark-api:1.2.1
+  keepmark/keepmark-api:1.2.2
 
 curl localhost:8080/info
 ```
@@ -34,7 +34,7 @@ curl localhost:8080/info
 The image is published on Docker Hub as
 [`keepmark/keepmark-api`](https://hub.docker.com/r/keepmark/keepmark-api).
 Prefer building it yourself? `git clone` this repository and run
-`docker build -t keepmark/keepmark-api:1.2.1 .` instead of the pull.
+`docker build -t keepmark/keepmark-api:1.2.2 .` instead of the pull.
 
 Done. Your reverse proxy, TLS and DNS stay as they are, because Keepmark
 Server answers on the same port. `--network host` lets the container reach a

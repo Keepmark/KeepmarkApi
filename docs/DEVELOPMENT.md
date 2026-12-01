@@ -298,7 +298,7 @@ paste it into Docker Hub > Overview after every change.
    when the contract changes. Check the image label instead:
 
    ```sh
-   V=1.2.1
+   V=1.2.2
    docker build --pull -t keepmark/keepmark-api:$V -t keepmark/keepmark-api:latest \
      --label org.opencontainers.image.version=$V \
      --label org.opencontainers.image.revision=$(git rev-parse --short HEAD) .

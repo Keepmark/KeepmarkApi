@@ -82,7 +82,7 @@ Browser sync is automatic; Android syncs while visible, with **Sync now** on bot
 
 The image is published on Docker Hub as
 **[`keepmark/keepmark-api`](https://hub.docker.com/r/keepmark/keepmark-api)**
-(`1.2.1`, `latest`). The bundled Compose stack runs it with MongoDB 7:
+(`1.2.2`, `latest`). The bundled Compose stack runs it with MongoDB 7:
 
 ```sh
 git clone https://github.com/Keepmark/KeepmarkApi.git keepmark-server && cd keepmark-server
@@ -159,14 +159,14 @@ everything else applies at startup.
 
 ## Upgrading
 
-From any earlier Keepmark API image (or 1.2.0 to 1.2.1):
+From any earlier Keepmark API image (or 1.2.x to 1.2.2):
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
 No data migration: the existing `bookmarks` and `newsynclogs` stay as they are.
-1.2.1 adds one-time handoffs; at startup it creates the `handoffs` collection
+1.2.1 added one-time handoffs (1.2.2 updates the .NET runtime and MongoDB driver); at startup it creates the `handoffs` collection
 with its `expiresAt` TTL index, which sweeps expired vouchers. Check that they
 are on (absent when `Handoff__Enabled=false`):
 
@@ -186,12 +186,12 @@ uses your xBrowserSync MongoDB database as it is, your users change nothing,
 and going back means starting Node again. In short:
 
 ```sh
-docker pull keepmark/keepmark-api:1.2.1
+docker pull keepmark/keepmark-api:1.2.2
 sudo systemctl stop xbrowsersync
 docker run -d --name keepmark-server --restart unless-stopped --network host \
   -e Db__Host=127.0.0.1 -e XBROWSERSYNC_DB_USER=xbrowsersyncdb \
   -e XBROWSERSYNC_DB_PWD='your-db-password' -e Log__File__Enabled=false \
-  keepmark/keepmark-api:1.2.1
+  keepmark/keepmark-api:1.2.2
 ```
 
 Read the **[migration guide](docs/migration.md)** before switching: backup,
