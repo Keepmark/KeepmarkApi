@@ -34,7 +34,7 @@ ciphertext only.
 
 | Tag | Notes |
 |---|---|
-| `1.2.2`, `latest` | Current release, `linux/amd64` (.NET 10.0.15 runtime, MongoDB driver 3.14.1) |
+| `1.2.2`, `latest` | Current release, `linux/amd64` (MongoDB driver 3.14.1) |
 | `1.2.1` | Adds one-time handoffs |
 | `1.2.0` | Previous release |
 
@@ -174,7 +174,7 @@ docker compose pull && docker compose up -d
 ```
 
 No data migration: the existing `bookmarks` and `newsynclogs` stay as they are.
-1.2.1 added one-time handoffs (1.2.2 updates the .NET runtime and MongoDB driver); at startup it creates the `handoffs` collection
+1.2.1 added one-time handoffs (1.2.2 updates the MongoDB driver); at startup it creates the `handoffs` collection
 with its `expiresAt` TTL index, which sweeps expired vouchers. Check that they
 are on (absent when `Handoff__Enabled=false`):
 
